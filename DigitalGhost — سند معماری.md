@@ -173,7 +173,7 @@ digitalghost/
 - SSE: پارسر ساده خودنوشته (کنترل کامل روی قالب‌های ناهمگون endpointها).
 - ویندوز: `windows` crate برای Job Object، DPAPI و `SetThreadExecutionState`؛ `portable-pty` برای ConPTY **\[TBV\]**.
 - MCP: SDK رسمی Rust (`rmcp`) **\[TBV نسخه و API\]**.
-- UI: `gpui` (انتشار مستقل Zed) و `gpui-component` **\[TBV\]**؛ `pulldown-cmark` برای مارک‌داون؛ `tree-sitter` برای highlight کد و ابزار outline/repo\_map؛ موتور واحد با tree-sitter-highlight، §8.6 (کم‌حجم‌ترین مجموعه گرامرها با cargo feature).
+- **UI:** `gpui` (۰.۳.۰) و `gpui-kit` (نسخه ۱.۰.۰ با `default-features = false` و فعال‌سازی `component` بدون `assets` پیش‌فرض؛ امکان آزمایش `gpui-fast` با feature مربوط) **\[TBV در گیت نهایی 0-A\]**؛ در صورت شکست `0-A` (NO-GO)، مسیر جایگزین `dg-ui` پوسته‌ی مستقل `WebView2` (مانند `wry`) روی `CoreHandle` است. `pulldown-cmark` برای مارک‌داون؛ `tree-sitter` و `tree-sitter-highlight` برای تحلیل کد و رنگ‌آمیزی (§8.6).
 - تلگرام: HTTP خام با `reqwest` (بدون فریم‌ورک بات). TOTP: `totp-rs`.
 
 ## 4. ذخیره‌سازی و داده
@@ -1571,6 +1571,9 @@ skill ترکیبی از دستور برای مدل و گاهی اسکریپت ا
 6. undo/redo، paste متن و تصویر، drag-drop فایل در جعبه‌ی ورودی کار کند.
 7. بار مصنوعی: استریم سریع متن به لیست بلند (10,000 آیتم) بدون فریز و بدون افت قابل‌توجه فریم‌ریت؛ و شبیه‌سازی فشار GPU/CPU برای وضعیت‌های «device lost» در لایه‌ی Direct3D. گزارش‌هایی هست که لایه‌ی ویندوزی GPUI زیر فشار فریز می‌شود و برخی پروژه‌ها آن را fork کرده‌اند **\[TBV\]**؛ commit دقیق gpui باید در `Cargo.lock` پین شود.
 
+- **وضعیت اسپایک اولیه (`gpui 0.3.0`):** در `line_layout.rs:432` پشتیبانی هسته‌ی GPUI از `UAX #9` ناقص است و با وجود پشتیبانی سطح بالای `gpui-kit` (مانند تراز `first-strong` در `Textarea`)، مکانیابی مکان‌نما و انتخاب متن در `LineLayout` همچنان چپ‌به‌راست فرض شده است. پیش از شروع ساخت صفحات فاز ۲، باینری `spikes/gpui-rtl-spike` باید با `gpui-kit` (`Textarea` و `TextView`) روی هر دو بک‌اند پیش‌فرض (`gpui 0.3.0`) و `gpui-fast` آزمایش تعاملی شود.
+- در صورت رفتن به مسیر **NO-GO (`WebView2`)**، از پوسته‌ی مستقل `WebView2` (مثل `wry`) استفاده می‌شود، نه `gpui-webview` داخل GPUI.
+
 **تصمیم (بسته شد)**: کل رابط انگلیسی و LTR است؛ آینه‌کردن چیدمان و ترجمه‌ی رابط در برنامه نیست. RTL فقط درون بدنه‌ی پیام‌های گفتگو و جعبه‌ی ورودی لازم است و جهت هر پاراگراف از محتوای آن تعیین می‌شود (§17.2). فونت متن گفتگو: پیشنهاد Vazirmatn بسته‌بندی‌شده (D3 در §23.1).
 
 **NO-GO**: اگر مورد 1 تا 3 بدون راه‌حل کم‌هزینه (کمتر از چند روز کار روی شکل‌دهی متن با DirectWrite) درست نشود، رابط به‌صورت WebView (WebView2) با همان هسته ساخته می‌شود. چون هسته مستقل از UI است (P1) و فقط از `CoreHandle` استفاده می‌شود، این تعویض محدود به `dg-ui` است. هزینه‌اش RAM بیشتر و بسته‌بندی سنگین‌تر است، ولی RTL و ورودی فارسی را مرورگر حل می‌کند.
@@ -1624,7 +1627,7 @@ skill ترکیبی از دستور برای مدل و گاهی اسکریپت ا
 ### 17.11 آیکن‌ها (Tabler Icons)
 
 - مجموعه‌ی **Tabler Icons** با سبک `outline`؛ مجوز MIT **\[TBV\]** و فایل مجوز در `THIRD_PARTY_NOTICES` برنامه.
-- **فونت آیکن (حدود 5000 نماد) هرگز بارگذاری نمی‌شود.** فقط 50 تا 80 فایل `.svg` که واقعاً لازم است گلچین و داخل باینری تعبیه می‌شود.
+- **فونت آیکن (حدود 5000 نماد) هرگز بارگذاری نمی‌شود.** فقط 50 تا 80 فایل `.svg` که واقعاً لازم است گلچین و داخل باینری تعبیه می‌شود. پکیج آیکن‌های پیش‌فرض `gpui-kit` (بخش `assets` / Lucide) غیرفعال می‌ماند تا تنها فایل‌های گلچین‌شده‌ی Tabler در باینری تعبیه شوند.
 - ساختار: `crates/dg-ui/assets/icons/*.svg` (گلچین‌شده و commit‌شده) و `icons.toml` که نام داخلی (`Icon::Terminal`) را به نام فایل Tabler نگاشت می‌کند. اسکریپت `tools/fetch-icons` فقط فایل‌های فهرست‌شده را از بسته‌ی `@tabler/icons` با **نسخه‌ی pin‌شده** کپی می‌کند؛ نه دانلود در زمان اجرا و نه در زمان build.
 - تعبیه با `rust-embed` یا `include_dir` و پیاده‌سازی `AssetSource` در GPUI؛ نمایش با `svg().path(...)` و رنگ از تم **\[TBV API رنگ‌دهی SVG در GPUI\]**.
 - enum `Icon` در Rust و تست CI: برای هر مقدار enum یک فایل وجود دارد و هیچ فایل بی‌استفاده‌ای در پوشه نیست.
@@ -2034,22 +2037,22 @@ export default {
 
 | # | بخش | ادعای راستی‌آزمایی‌نشده | فاز |
 | --- | --- | --- | --- |
-| 1 | §3.3، §17 | نسخه و API `gpui` و `gpui-component` (لیست مجازی، ورودی متن) | 0-A (فاز 2) |
-| 2 | §17.7 | bidi، IME فارسی و ZWNJ در GPUI روی ویندوز (در `gpui 0.3.0` پشتیبانی ناقص UAX #9 دیده شد) | 0-A (فاز 2) |
-| 3 | §17.7 | پایداری Direct3D 11 زیر فشار (گزارش‌های فریز و fork لایه‌ی ویندوز) | 0-A (فاز 2) |
-| 5 | §9.3 | wrapper نشانگر پایان برای `bash` (`pwsh` و `cmd` در 0-C بسته شدند) | 1 |
-| 7 | §6.2 | توکن‌های Opaque: امضای `thinking` در Anthropic مستقیم و `reasoning` رمزشده (`thoughtSignature` در Gemini بسته شد) | 1 |
+| 1 | §3.3، §17 | `gpui` (۰.۳.۰) و `gpui-kit 1.0.0` (شامل بررسی `gpui-fast` و مکان‌نما/انتخاب RTL در `Textarea` و `TextView`) | 0-A (ابتدای فاز 2) |
+| 2 | §17.7 | bidi، IME فارسی و ZWNJ در GPUI روی ویندوز (در `gpui 0.3.0` پشتیبانی ناقص UAX #9 دیده شد) | 0-A (ابتدای فاز 2) |
+| 3 | §17.7 | پایداری Direct3D 11 زیر فشار (گزارش‌های فریز و fork لایه‌ی ویندوز) | 0-A (ابتدای فاز 2) |
+| 5 | §9.3 | wrapper نشانگر پایان فقط برای `bash` (برای `pwsh`/`powershell.exe` و `cmd.exe` در `0-C` بسته شد) | 1 |
+| 7 | §6.2 | `Opaque` در Gemini (`thoughtSignature`) بسته شد؛ مورد باقیمانده: رفتار `signature` در Anthropic مستقیم و `openai_responses` | 1 |
 | 8 | §6.4 | `cache_control` Anthropic: breakpointها و حداقل طول (حدود 1024 توکن) | 1 |
 | 9 | §7.1 | Responses API (`openai_responses`) | 1 |
 | 11 | §7.4 | نگاشت effort هر provider و محدودیت‌ها (مثلاً `temperature` و `top_k` با thinking فعال) | 1 |
 | 12 | §7.5 | شمارش `thoughtsTokenCount` در Gemini به‌عنوان بخشی از خروجی صورتحساب | 1 |
-| 13 | §12.4 | حالت‌های خروجی ساختاریافته (JSON schema در OpenAI روی endpointهای غیرروتر؛ `responseSchema` در Gemini بسته شد) | 1 |
+| 13 | §12.4 | برای Gemini (`responseSchema`) تأیید شد؛ برای `openai_chat` روی routerها timeout داشت (پس fallback متن خام در `vision` قطعی شود) | 3 |
 | 17 | §14.1 | سقف‌های مشخصات Agent Skills (نام 64، توضیح 1024) | 4 |
 | 18 | §14.5 | دستورها، مسیرها و متغیرهای telemetry در `npx skills` | 4 |
 | 19 | §15 | API و نسخه‌ی `rmcp`؛ اعلان لغو در MCP | 4 |
-| 21 | §18.4 | سقف 20MB دانلود فایل برای بات‌ها | 5 |
+| 21 | §18.4 | long poll ۲۵ ثانیه‌ای روی Workers و edge تأیید شد؛ سقف حجم ۲۰MB دانلود فایل برای بات‌ها بررسی نهایی شود | 5 |
 | 23 | §18.8 | رفتار `SetSuspendState` وقتی hibernation فعال است | 6 |
-| 24 | §20.1، §20.3 | RAM پایه‌ی GPUI و حجم باینری (`lld-link` در 0-F بسته شد: `rust-lld.exe` + `linker-flavor=lld-link`) | 2 |
+| 24 | §20.1، §20.3 | RAM پایه‌ی GPUI و حجم نهایی باینری | 2 |
 | 28 | §8.4 | فهرست دقیق گزینه‌های سخت‌سازی git (`core.fsmonitor`، `diff.external`، `--no-ext-diff`، `--no-textconv`، استثنای pathspec) و رفتار فیلترهای `.gitattributes` | 1 |
 | 29 | §4.7، §8.3 | دوام rename روی NTFS و `MOVEFILE_WRITE_THROUGH` | 1 |
 | 30 | §6.4 | breakpoint میانی و پنجرهٔ lookback در Anthropic؛ caching خودکار برای routerها و Bedrock؛ اثر تغییر `effort` و thinking بر کش | 1 |
@@ -2108,10 +2111,9 @@ export default {
 | 0-E tree-sitter | 11 گرامر + `tree-sitter-highlight` (`tree-sitter 0.25.10`) در یک بیلد واحد؛ بنچمارک روی همین سیستم ویندوز: فایل 2500 خطی پایتون `18.60ms` و تایپ‌اسکریپت `15.99ms` (هر دو زیر هدف 20ms) | کامل |
 | 0-A GPUI و فارسی | `spikes/gpui-rtl-spike` با `gpui 0.3.0` + `gpui_platform 0.3.0` + `gpui_renderer_d3d11 0.3.0` روی ویندوز کامپایل شد؛ در `line_layout.rs:432` پشتیبانی ناقص UAX #9 (`Workaround for the lack of complete UAX #9 support`) مشاهده شد | تست تعاملی بصری (IME، مکان‌نما/انتخاب RTL، ZWNJ، فونت Vazirmatn و فشار D3D11) برای تصمیم نهایی GO/NO-GO در ابتدای فاز 2 روی این باینری انجام می‌شود |
 
-- &#91;TBV\]های 4، 10 و 20 بر اساس اجرای فاز 0 از §23.2 حذف و موارد 5، 7، 13 و 24 به‌روز شدند (به‌همراه موارد 6، 14، 15، 16 و 22 که پیش‌تر بسته شده بودند).
-- 0-B هر سه پروتکل (`openai_chat`، `anthropic`، `gemini`) را با استریم، usage و tool call پوشش داد؛ `cache_control` و `openai_responses` در فاز 1 بررسی می‌شوند.
-- اعداد 0-E روی همین سیستم ویندوز اندازه‌گیری و زیر هدف 20ms تأیید شدند.
-- نتیجه‌ی تازه: بات اختصاصی DigitalGhost نباید webhook داشته باشد (§18.3)، و `dg-tg-proxy` برای پذیرش هر بات با احراز `PROXY_SECRET` دیپلوی شد.
+- با بسته‌شدن اسپایک‌های `0-C`، `0-D`، `0-E`، `0-F` و تست پروتکل‌های `openai_chat`، `anthropic` و `gemini` در `0-B`، پیش‌نیازهای شروع **فاز ۱** تکمیل شده است.
+- باقیمانده برای فاز ۱: تست `cache_control` و `openai_responses`، و اضافه‌کردن wrapper `bash` (در صورت فعال‌سازی در فاز ۱). باقیمانده برای ابتدای فاز ۲: تست تعاملی `spikes/gpui-rtl-spike` برای تصمیم نهایی GO/NO-GO روی `gpui-kit`.
+- نتیجه‌ی عملیاتی ثابت‌شده: بات اختصاصی DigitalGhost نباید webhook داشته باشد (§18.3) و پارسر آداپتورهای provider باید نسبت به فیلدهای اضافی routerها (مثل `billing_usage`) و نبود `signature_delta` مقاوم باشد.
 
 ## 24. پایداری در برابر اختلال شبکه
 
