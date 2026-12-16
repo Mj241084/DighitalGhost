@@ -1,0 +1,7 @@
+[package]
+name = "dg-skills"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dg-types = { path = "../dg-types" }

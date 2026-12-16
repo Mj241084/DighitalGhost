@@ -1,0 +1,4 @@
+name = "dg-tg-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+account_id = "986724cb9f9bef1af30172de7486142f"

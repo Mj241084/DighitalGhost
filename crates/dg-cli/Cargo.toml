@@ -1,0 +1,14 @@
+[package]
+name = "dg-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dg-types = { path = "../dg-types" }
+dg-core = { path = "../dg-core" }
+dg-store = { path = "../dg-store" }
+dg-providers = { path = "../dg-providers" }
+dg-tools = { path = "../dg-tools" }
+dg-telegram = { path = "../dg-telegram" }
+tokio = { workspace = true }
+anyhow = { workspace = true }

@@ -1,0 +1,13 @@
+[package]
+name = "dg-tools"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dg-types = { path = "../dg-types" }
+dg-syntax = { path = "../dg-syntax" }
+portable-pty = { workspace = true }
+tokio = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true }

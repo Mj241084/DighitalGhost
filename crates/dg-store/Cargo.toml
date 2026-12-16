@@ -1,0 +1,12 @@
+[package]
+name = "dg-store"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dg-types = { path = "../dg-types" }
+rusqlite = { workspace = true }
+zeroize = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true }

@@ -1,0 +1,15 @@
+[package]
+name = "dg-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dg-types = { path = "../dg-types" }
+dg-store = { path = "../dg-store" }
+dg-bus = { path = "../dg-bus" }
+dg-providers = { path = "../dg-providers" }
+dg-tools = { path = "../dg-tools" }
+dg-agents = { path = "../dg-agents" }
+dg-permissions = { path = "../dg-permissions" }
+dg-skills = { path = "../dg-skills" }
+dg-mcp = { path = "../dg-mcp" }

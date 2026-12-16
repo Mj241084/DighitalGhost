@@ -1,0 +1,60 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/dg-types",
+    "crates/dg-store",
+    "crates/dg-bus",
+    "crates/dg-providers",
+    "crates/dg-syntax",
+    "crates/dg-tools",
+    "crates/dg-agents",
+    "crates/dg-permissions",
+    "crates/dg-skills",
+    "crates/dg-mcp",
+    "crates/dg-core",
+    "crates/dg-telegram",
+    "crates/dg-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "multipart"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "2"
+anyhow = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+zeroize = { version = "1", features = ["derive"] }
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_Console",
+    "Win32_System_Memory",
+] }
+portable-pty = "0.8"
+futures-util = "0.3"
+bytes = "1"
+ulid = "1"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
