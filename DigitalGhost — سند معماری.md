@@ -2027,32 +2027,29 @@ export default {
 
 | # | بخش | ادعای راستی‌آزمایی‌نشده | فاز |
 | --- | --- | --- | --- |
-| 1 | §3.3، §17 | نسخه و API `gpui` و `gpui-component` (لیست مجازی، ورودی متن) | 0-A |
-| 2 | §17.7 | bidi، IME فارسی و ZWNJ در GPUI روی ویندوز | 0-A |
-| 3 | §17.7 | پایداری Direct3D 11 زیر فشار (گزارش‌های فریز و fork لایه‌ی ویندوز) | 0-A |
-| 4 | §3.3، §9.3 | رفتار `portable-pty` و ConPTY هنگام لغو | 0-C |
-| 5 | §9.3 | wrapperهای نشانگر پایان برای pwsh، cmd و bash | 0-C |
-| 7 | §6.2 | توکن‌های Opaque هر provider (امضای thinking، thought signature، reasoning رمزشده) | 0-B |
-| 8 | §6.4 | `cache_control` Anthropic: breakpointها و حداقل طول (حدود 1024 توکن) | 0-B |
+| 1 | §3.3، §17 | نسخه و API `gpui` و `gpui-component` (لیست مجازی، ورودی متن) | 0-A (فاز 2) |
+| 2 | §17.7 | bidi، IME فارسی و ZWNJ در GPUI روی ویندوز (در `gpui 0.3.0` پشتیبانی ناقص UAX #9 دیده شد) | 0-A (فاز 2) |
+| 3 | §17.7 | پایداری Direct3D 11 زیر فشار (گزارش‌های فریز و fork لایه‌ی ویندوز) | 0-A (فاز 2) |
+| 5 | §9.3 | wrapper نشانگر پایان برای `bash` (`pwsh` و `cmd` در 0-C بسته شدند) | 1 |
+| 7 | §6.2 | توکن‌های Opaque: امضای `thinking` در Anthropic مستقیم و `reasoning` رمزشده (`thoughtSignature` در Gemini بسته شد) | 1 |
+| 8 | §6.4 | `cache_control` Anthropic: breakpointها و حداقل طول (حدود 1024 توکن) | 1 |
 | 9 | §7.1 | Responses API (`openai_responses`) | 1 |
-| 10 | §7.3 | صفحه‌بندی فهرست مدل Anthropic و فیلدهای Gemini | 0-B |
-| 11 | §7.4 | نگاشت effort هر provider و محدودیت‌ها (مثلاً `temperature` و `top_k` با thinking فعال) | 0-B |
-| 12 | §7.5 | شمارش `thoughtsTokenCount` در Gemini به‌عنوان بخشی از خروجی صورتحساب | 0-B |
-| 13 | §12.4 | حالت‌های خروجی ساختاریافته (JSON schema در OpenAI، `responseSchema` در Gemini) | 0-B |
+| 11 | §7.4 | نگاشت effort هر provider و محدودیت‌ها (مثلاً `temperature` و `top_k` با thinking فعال) | 1 |
+| 12 | §7.5 | شمارش `thoughtsTokenCount` در Gemini به‌عنوان بخشی از خروجی صورتحساب | 1 |
+| 13 | §12.4 | حالت‌های خروجی ساختاریافته (JSON schema در OpenAI روی endpointهای غیرروتر؛ `responseSchema` در Gemini بسته شد) | 1 |
 | 17 | §14.1 | سقف‌های مشخصات Agent Skills (نام 64، توضیح 1024) | 4 |
 | 18 | §14.5 | دستورها، مسیرها و متغیرهای telemetry در `npx skills` | 4 |
 | 19 | §15 | API و نسخه‌ی `rmcp`؛ اعلان لغو در MCP | 4 |
-| 20 | §18.2 | long polling و سقف‌های پلن رایگان Workers (درخواست و حجم بدنه) | 0-D |
-| 21 | §18.4 | سقف 20MB دانلود فایل برای بات‌ها | 0-D |
+| 21 | §18.4 | سقف 20MB دانلود فایل برای بات‌ها | 5 |
 | 23 | §18.8 | رفتار `SetSuspendState` وقتی hibernation فعال است | 6 |
-| 24 | §20.1، §20.3 | RAM پایه‌ی GPUI، حجم باینری، تنظیم دقیق `lld-link` | 0-A و 0-F |
+| 24 | §20.1، §20.3 | RAM پایه‌ی GPUI و حجم باینری (`lld-link` در 0-F بسته شد: `rust-lld.exe` + `linker-flavor=lld-link`) | 2 |
 | 28 | §8.4 | فهرست دقیق گزینه‌های سخت‌سازی git (`core.fsmonitor`، `diff.external`، `--no-ext-diff`، `--no-textconv`، استثنای pathspec) و رفتار فیلترهای `.gitattributes` | 1 |
 | 29 | §4.7، §8.3 | دوام rename روی NTFS و `MOVEFILE_WRITE_THROUGH` | 1 |
-| 30 | §6.4 | breakpoint میانی و پنجرهٔ lookback در Anthropic؛ caching خودکار برای routerها و Bedrock؛ اثر تغییر `effort` و thinking بر کش | 0-B |
-| 31 | §6.6 | رفتار هر provider با پیام‌های هم‌نقش متوالی و پیام assistant خالی | 0-B |
+| 30 | §6.4 | breakpoint میانی و پنجرهٔ lookback در Anthropic؛ caching خودکار برای routerها و Bedrock؛ اثر تغییر `effort` و thinking بر کش | 1 |
+| 31 | §6.6 | رفتار هر provider با پیام‌های هم‌نقش متوالی و پیام assistant خالی | 1 |
 | 32 | §12.6 | رفتار بررسی SSRF هنگام استفاده از `net.proxy` | 3 |
 
-**یادداشت بازبینی:** مواردی که با اجرای واقعی بسته شدند (6، 14، 15، 16، 22) از جدول حذف شدند (§23.6). مورد 20: تخمین حدود 6,900 درخواست روزانه برای دو بات (§18.3)؛ آزمون long poll 25 ثانیه‌ای روی edge هنوز باز است.
+**یادداشت بازبینی:** مواردی که با اجرای واقعی بسته شدند (4، 6، 10، 14، 15، 16، 20، 22) از جدول حذف شدند و موارد 5، 7، 13 و 24 به‌روز شدند (§23.6).
 
 **موارد TBV تازه (فونت‌ها، §17.9):** (25) پشتیبانی GPUI از فهرست fallback فونت برای هر glyph (لاتین از Geist، فارسی از Vazirmatn) و از OpenType ligature برای JetBrains Mono؛ (26) مجوز Satoshi (Fontshare) برای بسته‌بندی در برنامه؛ (27) حجم نهایی فونت‌های بسته‌بندی‌شده. هر سه در spike 0-A بررسی شوند.
 
@@ -2100,14 +2097,14 @@ export default {
 | 0-F اسکلت | workspace کامل، `rust-toolchain.toml`، `.github/workflows/ci.yml`، migration اولیه (`0001_init.sql`)، رفت‌وبرگشت DPAPI در `dg-store` (2 تست سبز)، و `.cargo/config.toml` با `rust-lld.exe` و `linker-flavor=lld-link` | کامل |
 | 0-C پروسه‌ها در ویندوز | `JobObject` (`CREATE_SUSPENDED` + `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`)، ConPTY با `portable-pty`، پاک‌سازی ANSI و تشخیص شکستن خط ConPTY (`CSI H/f`) پیش از تطبیق `__DG_END_<nonce>_<exit>` برای `powershell.exe` و `cmd.exe`، و 10 چرخه‌ی لغو متوالی با پروسه‌های تودرتوی Node بدون hang و پروسه‌ی یتیم (4 تست سبز در 1.76s) | کامل |
 | 0-B providerها | هر 3 پروتکل روی endpointهای واقعی تست شدند: (1) `openai_chat` (`api.gapgpt.ir`، `deepseek-v4-flash`): `GET /v1/models` (123 مدل)، استریم + `include_usage` + `reasoning_tokens` + `cached_tokens` + رفت‌وبرگشت tool call موفق؛ `response_format: json_schema` timeout داد؛ (2) `anthropic` (`api.gapgpt.ir`، `claude-haiku-5-5`): `GET /v1/models` (`has_more=false`)، استریم + `thinking` + tool call + `usage` موفق (router بدون `signature_delta` و با فیلد اضافی `billing_usage`)؛ (3) `gemini` (`gemini-hermes-router.matghz24.workers.dev`، `gemini-3.5-flash-lite`): `GET /v1beta/models` (12 مدل)، استریم + `thinkingConfig` + بازپخش `thoughtSignature` (`Opaque`) + tool call + `responseSchema` موفق | `cache_control` و `openai_responses` در فاز 1 بررسی می‌شوند |
-| 0-D تلگرام و پراکسی | Worker `tools/tg-proxy` روی `https://dg-tg-proxy.matin-ai-gateway.workers.dev` دیپلوی شد (`tsc --noEmit` سبز)؛ رد 403 بدون secret و برای بات غیرمجاز؛ `getMe`، `getWebhookInfo` (خالی)، `sendMessage` (1.87s)، `editMessageText` (1.61s)، `sendDocument` + `getFile` + دانلود بایت‌به‌بایت یکسان، و `getUpdates(timeout=25)` روی edge کلودفلر (35.26s بدون قطع) | کامل (روی شبکه‌ی واقعی کاربر و با `dg-tg-proxy`) |
+| 0-D تلگرام و پراکسی | Worker `tools/tg-proxy` روی `https://dg-tg-proxy.matin-ai-gateway.workers.dev` دیپلوی شد (`tsc --noEmit` سبز)؛ رد 403 بدون `X-DG-Secret`؛ `getMe`، `getWebhookInfo` (خالی)، `sendMessage` (1.87s)، `editMessageText` (1.61s)، `sendDocument` + `getFile` + دانلود بایت‌به‌بایت یکسان، و `getUpdates(timeout=25)` روی edge کلودفلر (35.26s بدون قطع) | کامل (محدودیت `ALLOWED_BOT_IDS` حذف شد تا هر بات با `PROXY_SECRET` مجاز باشد) |
 | 0-E tree-sitter | 11 گرامر + `tree-sitter-highlight` (`tree-sitter 0.25.10`) در یک بیلد واحد؛ بنچمارک روی همین سیستم ویندوز: فایل 2500 خطی پایتون `18.60ms` و تایپ‌اسکریپت `15.99ms` (هر دو زیر هدف 20ms) | کامل |
 | 0-A GPUI و فارسی | `spikes/gpui-rtl-spike` با `gpui 0.3.0` + `gpui_platform 0.3.0` + `gpui_renderer_d3d11 0.3.0` روی ویندوز کامپایل شد؛ در `line_layout.rs:432` پشتیبانی ناقص UAX #9 (`Workaround for the lack of complete UAX #9 support`) مشاهده شد | تست تعاملی بصری (IME، مکان‌نما/انتخاب RTL، ZWNJ، فونت Vazirmatn و فشار D3D11) برای تصمیم نهایی GO/NO-GO در ابتدای فاز 2 روی این باینری انجام می‌شود |
 
-- &#91;TBV\]های 6، 14، 15، 16 و 22 بر اساس این گزارش از §23.2 حذف شدند.
-- 0-B فقط `openai_chat` را پوشش داده؛ تا بسته شدن بقیه‌ی پروتکل‌ها «کامل» حساب نمی‌شود.
-- اعداد 0-E باید روی سخت‌افزار هدف دوباره اندازه‌گیری شوند.
-- نتیجه‌ی تازه: بات اختصاصی DigitalGhost نباید webhook داشته باشد (§18.3).
+- &#91;TBV\]های 4، 10 و 20 بر اساس اجرای فاز 0 از §23.2 حذف و موارد 5، 7، 13 و 24 به‌روز شدند (به‌همراه موارد 6، 14، 15، 16 و 22 که پیش‌تر بسته شده بودند).
+- 0-B هر سه پروتکل (`openai_chat`، `anthropic`، `gemini`) را با استریم، usage و tool call پوشش داد؛ `cache_control` و `openai_responses` در فاز 1 بررسی می‌شوند.
+- اعداد 0-E روی همین سیستم ویندوز اندازه‌گیری و زیر هدف 20ms تأیید شدند.
+- نتیجه‌ی تازه: بات اختصاصی DigitalGhost نباید webhook داشته باشد (§18.3)، و `dg-tg-proxy` برای پذیرش هر بات با احراز `PROXY_SECRET` دیپلوی شد.
 
 ## 24. پایداری در برابر اختلال شبکه
 
