@@ -16,8 +16,8 @@
 | `cargo clippy --workspace --all-targets -- -D warnings` | **سبز** (فقط هشدارهای manifest: `dg-types` بی‌استفاده در `dg-skills`/`dg-mcp`/`dg-syntax`، `dg-skills` بی‌استفاده در `dg-core`، `tree-sitter-highlight`، `license`، ۵ workspace-dep) |
 | `cargo clippy -p dg-core --all-targets --features testing -- -D warnings` | **سبز** |
 | `cargo clippy -p dg-tools --all-targets --features testing -- -D warnings` | **سبز** |
-| `cargo test --workspace` | **۱۷۲ سبز** (agents 14، bus 6، cli 0، core **۳۳** = ۱۹ lib + ۱۴ پذیرش، permissions 25، providers 46، store **۱۳** = ۴ lib + ۱ compaction + ۵ gc + ۱ recovery + ۲ schema، syntax 4، tools **۲۶** = ۲۱ lib + ۵ write_protocol، types 5) |
-| `cargo test -p dg-core --features testing` | همان ۳۳ برای dg-core |
+| `cargo test --workspace` | **۱۷۳ سبز** (agents 14، bus 6، cli 0، core **۳۴** = ۱۹ lib + ۱۵ پذیرش، permissions 25، providers 46، store **۱۳** = ۴ lib + ۱ compaction + ۵ gc + ۱ recovery + ۲ schema، syntax 4، tools **۲۶** = ۲۱ lib + ۵ write_protocol، types 5) |
+| `cargo test -p dg-core --features testing` | همان ۳۴ برای dg-core |
 | `dg-cli run --project <tmp> --mock crates/dg-cli/scenarios/read_edit_test.json --prompt "change the greeting" --auto-allow` | **exit 0**، `hello.txt` → `goodbye world`، ۴ گام، `$0.0056` (سشن ۳) |
 | `dg-cli --version` | `dg-cli 0.1.0` |
 
@@ -115,7 +115,7 @@
 | اصلاح `tokens_after` در compaction | ✅ (در سشن ۲) | `compaction.rs` |
 | حداقل‌های رجیستری (`keep_awake.max_wait_s`≥۱، `net.probe_min/max_s`≥۱، `context.keep_turns`≥۰) | ✅ (در سشن ۲) | `settings/registry.rs` |
 
-### M9-ب — 🔶 ۱۴ از ۱۸
+### M9-ب — 🔶 ۱۵ از ۱۸
 
 | # | تست | وضعیت | شاهد |
 | --- | --- | --- | --- |
@@ -124,7 +124,7 @@
 | ۳ | لغو وسط استریم (`t03a`، `t03a2`) | ✅ | `t03a_*`, `t03a2_*` |
 | ۳ | لغو هنگام انتظار مجوز (`t03c`، F2) | ✅ | `t03c_cancel_while_waiting_for_a_permission` (`pending_permission_ids` خالی + `permission_resolved`) |
 | ۳ | لغو هنگام انتظار پرسش (`t03d`) | ✅ | `t03d_cancel_while_waiting_for_a_question` |
-| ۳ | `t03b` لغو در حین شل بدون پروسهٔ یتیم | ⛔ | — |
+| ۳ | `t03b` لغو در حین شل بدون پروسهٔ یتیم | ✅ | `t03b_cancel_during_shell_kills_the_tree_without_orphans` (`#[cfg(windows)]`): لغو < ۵ ثانیه، هیچ شل `running`، `tasklist` هیچ پروسهٔ یتیمی نمی‌بیند، نوبت `cancelled`، نتیجهٔ ابزار شامل «cancelled» |
 | ۴ | بازیابی crash | ✅ | `dg-store/tests/recovery.rs::crash_recovery_terminates_every_stale_row` (turn=cancelled، sub=failed/app_exit، shell=lost، main=idle) + `acceptance.rs::t04_orphan_tool_use_gets_a_synthetic_result` |
 | ۵ | زنجیرهٔ فال‌بک با خطای تزریقی | ⛔ | — |
 | ۶ | هزینه برابر محاسبهٔ دستی | ⛔ | — |
@@ -142,7 +142,7 @@
 | ۱۷ | GC | ✅ | `dg-store/tests/gc.rs` (۵ تست: TTL/سقف حجم، diffs، رازهای یتیم، ثبت همهٔ ستون‌های `secret_id`، blob مشترک) |
 | ۱۸ | سکوت استریم و وضعیت شبکه | ⛔ | — |
 
-> تعریف «#» بر پایهٔ فهرست §21 است؛ «۱۴ از ۱۸» یعنی موارد ۱، ۲، ۳(a/a2/c/d)، ۴، ۸، ۱۰، ۱۱، ۱۲، ۱۳(a/b)، ۱۴، ۱۶، ۱۷؛ موارد باقی: ۳b، ۵، ۶، ۷، ۹، ۱۳(d)، ۱۵، ۱۸.
+> تعریف «#» بر پایهٔ فهرست §21 است. انجام‌شده: ۱، ۲، **۳ (هر چهار زیرمورد a/a2/b/c/d)**، ۴ (store + core)، ۸، ۱۰، ۱۱، ۱۲، ۱۳a/۱۳b، ۱۴ (Trust + taint)، ۱۶، ۱۷. **باقی: ۵، ۶، ۷ (بندهای باقی‌ماندهٔ compaction)، ۹، ۱۳c/۱۳d، ۱۵، ۱۸.**
 
 ### M10 — 🔶 فقط دو ردیف §28 (بدون تغییر در سشن ۳)
 
@@ -202,7 +202,7 @@
 
 ### شروع سریع سشن ۴ (نقطهٔ شروع)
 
-**وضعیت لحظه‌ای:** M0–M8 ✅، M9-الف ✅، M9-ب **۱۴ از ۱۸**؛ `cargo test --workspace` = **۱۷۲ سبز**، `fmt`/`clippy` سبز (جزئیات در جدول زیر).
+**وضعیت لحظه‌ای:** M0–M8 ✅، M9-الف ✅، M9-ب **۱۵ از ۱۸**؛ `cargo test --workspace` = **۱۷۳ سبز**، `fmt`/`clippy` سبز (جزئیات در جدول زیر).
 
 **commitها:** `9da2f33 phase1: M0-M9 headless core (agents, core, cli, write protocol)` و `b856687 docs: phase-1 brief ledger, session-4 handoff, project rules`. درخت کار تمیز است.
 
@@ -218,7 +218,7 @@ cargo test --workspace          # تست‌های پذیرش و write_protocol �
 
 **ترتیب کار بعدی با قلاب‌های آماده:**
 
-1. **۳b** — لغو در حین شل: `Fixture` + `Mode::Unrestricted` + `shell_run {"command":"Start-Sleep -Seconds 60"}`؛ با `fx.wait_event(ShellStarted)` منتظر بمان، `cancel_turn(Turn)`، سپس `fx.core.shell_list(s)` (نوع `dg_tools::shell_tools::ShellInfo { id, kind, status, command, cwd, pid, exit_code, elapsed_ms }`) و بررسی یتیم با `tasklist /FI "PID eq <pid>" /NH`؛ زیر `#[cfg(windows)]` و با موعد < ۵ ثانیه.
+1. ~~**۳b** — لغو در حین شل~~ ✅ انجام شد (`t03b`؛ الگو: `Mode::Unrestricted` + `wait_event(ShellStarted)` + `cancel_turn` + `shell_list` + `tasklist /FI "PID eq <pid>" /NH`).
 2. **۵** — فال‌بک: دو endpoint با `seed_endpoint`/`seed_model`، زنجیرهٔ `general` با `core.store().set_chain("general", vec![ChainStep { profile, position, model_id, effort, key_ids_json, max_failures, timeout_s, params_json }])` و بعد `fx.call_profile("general", &s)`. سناریوهای ۴۲۹/۵۰۳/۴۰۱/۴۰۰ + شمارش `fx.mock.requests()` و ردیف‌های `core.store().usage_totals(s.as_str())`. توجه: ۴۲۹ کلید را فوراً cool-down می‌کند (§7.6) — «تمام‌شدن تلاش» را با `overloaded` بسنج.
 3. **۶** — هزینه: قیمت‌ها با `upsert_model` مستقیم (`price_cache_read`/`price_cache_write`)، یک گام با `MockEvent::Usage(RawUsage { .. })`، سپس `usage_totals`؛ مدل بی‌قیمت با `core.set_model` و بررسی `unpriced_calls`.
 4. **۹** — ماتریس مجوز: فایل تازهٔ `dg-permissions/tests/matrix.rs` (جدول `(flavor, command, category)`) + `dg-tools/tests/permissions.rs` با `harness(Mode::Safe)`.
@@ -229,6 +229,8 @@ cargo test --workspace          # تست‌های پذیرش و write_protocol �
 
 - **#50** — یکسان‌کردن معیار کاراکتر در تخمین توکن (`estimate_usage` در برابر `request_chars`) تا `tokens_after < tokens_before` قابل‌اثبات شود.
 - **#52** — روشن‌کردن §19.2/§25.6 دربارهٔ تعداد رویداد `RunTainted` (فعلاً «اولین منبع برنده است»).
+
+**فلیک مشاهده‌شده (یک‌بار، سشن ۳):** در یکی از اجراهای کامل `cargo test --workspace` باینری پذیرش «۱۴ سبز، ۱ ناموفق» داد، ولی نام تست در لاگِ فیلترشده گم شد؛ در ۴ اجرای بعدی (سه‌بار باینری پذیرش با ۱۵ تست موازی، یک‌بار کل workspace) همه سبز بود. مشکوک‌ها: بندهای زمان‌محور — موعد ۵ ثانیه/۵ رویدادِ `t10_subscribe_filters_by_session_without_gaps`، موعد ۵ ثانیه‌ای `t03b` و `DelayMs`های `t13a`. **کار سشن بعد:** این سه را با موعد بزرگ‌تر یا انتظار رویدادمحور (بدون موعد ثابت) مقاوم کن.
 
 **دام‌های کشف‌شده (سشن ۳):** کارت مجوز بی‌پاسخ ⇒ معلق‌ماندن تا موعد ۳۰ دقیقه‌ای (در `Mode::Safe` بازنویسی تخریبیِ >۷۰٪ خطوط فایلِ ≥۴۰ خط کارت می‌سازد — انحراف ۵۱). `Message::plain_text()` فقط بلوک‌های `Text` را برمی‌گرداند؛ برای متن `ToolResult` از کمک‌تابع `all_text` در `acceptance.rs` استفاده کن. `ToolCtx.turn_id` را می‌توان مستقیم ست کرد (نوبت‌های مصنوعی). هر تست `write_protocol.rs` باید `failpoint::serial().await` بگیرد (#48).
 

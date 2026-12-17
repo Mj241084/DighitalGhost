@@ -5,7 +5,7 @@
 
 #![cfg(all(windows, feature = "testing"))]
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dg_core::testing::{Fixture, FixtureOpts};
 use dg_core::{CancelScope, UserInput};
@@ -1185,6 +1185,76 @@ async fn t14b_run_taint_is_sticky_and_per_run() {
             .expect("run")
             .expect("row")
             .tainted
+    );
+}
+
+/// §21 #3b — cancelling a turn kills the foreground shell *and its process tree*; nothing is
+/// left running and no process is orphaned (§9.3, Windows Job Objects).
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn t03b_cancel_during_shell_kills_the_tree_without_orphans() {
+    let fx = Fixture::new(FixtureOpts {
+        steps: vec![
+            MockStep::tool(
+                "shell_run",
+                json!({"command": "Start-Sleep -Seconds 60", "timeout_s": 120}),
+            ),
+            MockStep::text("after"),
+        ],
+        ..FixtureOpts::default()
+    })
+    .await;
+    let s = fx.session(Mode::Unrestricted).await;
+    fx.send_no_wait(&s, "start a long sleep").await;
+    fx.wait_event(&s, |k| matches!(k, EventKind::ShellStarted { .. }), 10)
+        .await;
+
+    let started = Instant::now();
+    fx.core
+        .cancel_turn(s.clone(), CancelScope::Turn)
+        .await
+        .expect("cancel");
+    fx.core.wait_idle(&s).await.expect("idle");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "a cancelled shell must die immediately, took {:?}",
+        started.elapsed()
+    );
+
+    let shells = fx.core.shell_list(s.clone()).await.expect("shells");
+    assert!(!shells.is_empty(), "the shell must be registered");
+    assert!(
+        shells
+            .iter()
+            .all(|i| i.status != "running" && i.status != "waiting_input"),
+        "no shell may stay alive after the cancel: {shells:?}"
+    );
+
+    // The OS must not know the pid either: a Task Object kill leaves no orphan.
+    let pid = shells[0].pid.expect("the shell row records its pid");
+    let listed = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .output()
+        .expect("tasklist");
+    let stdout = String::from_utf8_lossy(&listed.stdout);
+    assert!(
+        !stdout.contains(&format!(" {pid} ")),
+        "orphan process {pid} is still alive: {stdout}"
+    );
+
+    let turns = fx
+        .core
+        .store()
+        .list_turns(&fx.main_run(&s).await)
+        .await
+        .expect("turns");
+    assert_eq!(turns[0].status, "cancelled");
+    let results = fx.tool_results(&s).await;
+    assert!(
+        results
+            .iter()
+            .any(|r| r.is_error && r.text.contains("cancelled")),
+        "the model must be told the command was cancelled: {results:?}"
     );
 }
 
