@@ -202,7 +202,9 @@
 
 ### شروع سریع سشن ۴ (نقطهٔ شروع)
 
-**وضعیت لحظه‌ای:** M0–M8 ✅، M9-الف ✅، M9-ب **۱۴ از ۱۸**؛ `cargo test --workspace` = **۱۷۲ سبز**، `fmt`/`clippy` سبز (جزئیات در جدول زیر). کد و مستندات این سشن commit شده‌اند.
+**وضعیت لحظه‌ای:** M0–M8 ✅، M9-الف ✅، M9-ب **۱۴ از ۱۸**؛ `cargo test --workspace` = **۱۷۲ سبز**، `fmt`/`clippy` سبز (جزئیات در جدول زیر).
+
+**commitها:** `9da2f33 phase1: M0-M9 headless core (agents, core, cli, write protocol)` و `b856687 docs: phase-1 brief ledger, session-4 handoff, project rules`. درخت کار تمیز است.
 
 **گیت قبل از هر تغییر و بعد از هر تست تازه:**
 
