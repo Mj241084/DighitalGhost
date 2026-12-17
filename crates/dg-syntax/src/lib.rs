@@ -1,14 +1,24 @@
-//! Tree-sitter grammars, outline queries, and syntax highlighting (0-E spike).
+//! Tree-sitter grammars, outline queries, and syntax highlighting (0-E spike, §8.6).
 
+use std::path::Path;
 use std::time::Instant;
-use tree_sitter::{Language, Parser, Query, QueryCursor, StreamingIterator};
+use tree_sitter::{Language, Node, Parser, Query, QueryCursor, StreamingIterator};
 
 #[derive(Debug, Clone)]
 pub struct OutlineItem {
     pub kind: String,
     pub name: String,
+    pub signature: String,
     pub start_line: usize,
     pub end_line: usize,
+    pub depth: usize,
+}
+
+/// Result of outlining a file.
+#[derive(Debug, Clone)]
+pub struct OutlineResult {
+    pub items: Vec<OutlineItem>,
+    pub has_errors: bool,
 }
 
 pub fn python_language() -> Language {
@@ -31,21 +41,122 @@ const TS_OUTLINE_QUERY: &str = r#"
 (method_definition name: (property_identifier) @name) @method
 "#;
 
-pub fn extract_outline(lang: &Language, query_src: &str, code: &str) -> Vec<OutlineItem> {
+const JS_OUTLINE_QUERY: &str = r#"
+(class_declaration name: (identifier) @name) @class
+(function_declaration name: (identifier) @name) @func
+(method_definition name: (property_identifier) @name) @method
+"#;
+
+const RUST_OUTLINE_QUERY: &str = r#"
+(function_item name: (identifier) @name) @func
+(struct_item name: (type_identifier) @name) @struct
+(enum_item name: (type_identifier) @name) @enum
+(trait_item name: (type_identifier) @name) @trait
+(mod_item name: (identifier) @name) @mod
+(const_item name: (identifier) @name) @const
+"#;
+
+const GO_OUTLINE_QUERY: &str = r#"
+(function_declaration name: (identifier) @name) @func
+(method_declaration name: (field_identifier) @name) @method
+(type_declaration (type_spec name: (type_identifier) @name)) @type
+"#;
+
+const C_OUTLINE_QUERY: &str = r#"
+(function_definition declarator: (function_declarator declarator: (identifier) @name)) @func
+(struct_specifier name: (type_identifier) @name) @struct
+"#;
+
+const CPP_OUTLINE_QUERY: &str = r#"
+(function_definition declarator: (function_declarator declarator: (identifier) @name)) @func
+(struct_specifier name: (type_identifier) @name) @struct
+(class_specifier name: (type_identifier) @name) @class
+"#;
+
+const JSON_OUTLINE_QUERY: &str = r#"
+(pair key: (string (string_content) @name)) @pair
+"#;
+
+const BASH_OUTLINE_QUERY: &str = r#"
+(function_definition name: (word) @name) @func
+"#;
+
+const CSS_OUTLINE_QUERY: &str = r#"
+(rule_set (selectors) @name) @rule
+"#;
+
+fn query_for(lang_name: &str) -> Option<&'static str> {
+    Some(match lang_name {
+        "python" => PY_OUTLINE_QUERY,
+        "typescript" | "tsx" => TS_OUTLINE_QUERY,
+        "javascript" => JS_OUTLINE_QUERY,
+        "rust" => RUST_OUTLINE_QUERY,
+        "go" => GO_OUTLINE_QUERY,
+        "c" => C_OUTLINE_QUERY,
+        "cpp" => CPP_OUTLINE_QUERY,
+        "json" => JSON_OUTLINE_QUERY,
+        "bash" => BASH_OUTLINE_QUERY,
+        "css" => CSS_OUTLINE_QUERY,
+        _ => return None,
+    })
+}
+
+/// Detects a grammar from a file extension (§8.6).
+pub fn language_for_path(path: &Path) -> Option<(&'static str, Language)> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)?;
+    Some(match ext.as_str() {
+        "py" | "pyi" => ("python", tree_sitter_python::LANGUAGE.into()),
+        "ts" => (
+            "typescript",
+            tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+        ),
+        "tsx" => ("tsx", tree_sitter_typescript::LANGUAGE_TSX.into()),
+        "js" | "jsx" | "mjs" | "cjs" => ("javascript", tree_sitter_javascript::LANGUAGE.into()),
+        "rs" => ("rust", tree_sitter_rust::LANGUAGE.into()),
+        "go" => ("go", tree_sitter_go::LANGUAGE.into()),
+        "c" | "h" => ("c", tree_sitter_c::LANGUAGE.into()),
+        "cpp" | "cc" | "cxx" | "hpp" | "hh" => ("cpp", tree_sitter_cpp::LANGUAGE.into()),
+        "json" => ("json", tree_sitter_json::LANGUAGE.into()),
+        "sh" | "bash" => ("bash", tree_sitter_bash::LANGUAGE.into()),
+        "css" => ("css", tree_sitter_css::LANGUAGE.into()),
+        _ => return None,
+    })
+}
+
+fn signature_of(node: Node<'_>, code: &str) -> String {
+    let start = node.start_byte().min(code.len());
+    let end = node.end_byte().min(code.len());
+    let text = &code[start..end];
+    let first_line = text.lines().next().unwrap_or("").trim();
+    first_line.chars().take(200).collect()
+}
+
+fn extract_items(lang: &Language, query_src: &str, code: &str) -> (Vec<OutlineItem>, bool) {
     let mut parser = Parser::new();
-    parser.set_language(lang).expect("set_language");
-    let tree = parser.parse(code, None).expect("parse");
-    let query = Query::new(lang, query_src).expect("query");
+    if parser.set_language(lang).is_err() {
+        return (Vec::new(), true);
+    }
+    let Some(tree) = parser.parse(code, None) else {
+        return (Vec::new(), true);
+    };
+    let has_errors = tree.root_node().has_error();
+    let Ok(query) = Query::new(lang, query_src) else {
+        return (Vec::new(), has_errors);
+    };
     let mut cursor = QueryCursor::new();
-    let mut items = Vec::new();
+    let mut items: Vec<OutlineItem> = Vec::new();
     let name_idx = query.capture_index_for_name("name");
 
     let mut matches = cursor.matches(&query, tree.root_node(), code.as_bytes());
     while let Some(m) = matches.next() {
         let mut kind = String::new();
         let mut name = String::new();
-        let mut start_line = 0;
-        let mut end_line = 0;
+        let mut start_line = 0usize;
+        let mut end_line = 0usize;
+        let mut signature = String::new();
 
         for cap in m.captures {
             let cname = query.capture_names()[cap.index as usize];
@@ -59,18 +170,63 @@ pub fn extract_outline(lang: &Language, query_src: &str, code: &str) -> Vec<Outl
                 kind = cname.to_string();
                 start_line = cap.node.start_position().row + 1;
                 end_line = cap.node.end_position().row + 1;
+                signature = signature_of(cap.node, code);
             }
         }
         if !name.is_empty() {
             items.push(OutlineItem {
                 kind,
                 name,
+                signature,
                 start_line,
                 end_line,
+                depth: 1,
             });
         }
     }
-    items
+    items.sort_by_key(|i| (i.start_line, i.end_line));
+    // Compute nesting depth from line ranges.
+    let ranges: Vec<(usize, usize)> = items.iter().map(|i| (i.start_line, i.end_line)).collect();
+    for (idx, item) in items.iter_mut().enumerate() {
+        let mut depth = 1usize;
+        for (j, (s, e)) in ranges.iter().enumerate() {
+            if j == idx {
+                continue;
+            }
+            if *s <= item.start_line
+                && *e >= item.end_line
+                && (*s < item.start_line || *e > item.end_line)
+            {
+                depth += 1;
+            }
+        }
+        item.depth = depth;
+    }
+    (items, has_errors)
+}
+
+/// Extracts outline items without depth filtering (used by the Phase 0 benchmark).
+pub fn extract_outline(lang: &Language, query_src: &str, code: &str) -> Vec<OutlineItem> {
+    extract_items(lang, query_src, code).0
+}
+
+/// Detects language, parses, and returns outline items up to `max_depth` (§8.6).
+pub fn outline_for_path(path: &Path, code: &str, max_depth: u32) -> Result<OutlineResult, String> {
+    let Some((lang_name, lang)) = language_for_path(path) else {
+        return Err(format!(
+            "unsupported_language: no grammar for {}",
+            path.display()
+        ));
+    };
+    let Some(query) = query_for(lang_name) else {
+        return Err(format!(
+            "unsupported_language: no outline query for {lang_name}"
+        ));
+    };
+    let (items, has_errors) = extract_items(&lang, query, code);
+    let max_depth = max_depth.max(1) as usize;
+    let items = items.into_iter().filter(|i| i.depth <= max_depth).collect();
+    Ok(OutlineResult { items, has_errors })
 }
 
 pub fn all_languages() -> Vec<(&'static str, Language)> {
@@ -150,5 +306,33 @@ mod tests {
         assert!(ts_count >= 500);
         assert!(py_ms < 50.0, "python outline too slow: {py_ms}ms");
         assert!(ts_ms < 50.0, "typescript outline too slow: {ts_ms}ms");
+    }
+
+    #[test]
+    fn outline_for_path_python_and_rust_with_depth() {
+        let py = "class A:\n    def m(self):\n        pass\n\ndef top():\n    pass\n";
+        let res = outline_for_path(Path::new("a.py"), py, 2).unwrap();
+        assert!(!res.has_errors);
+        assert!(res.items.iter().any(|i| i.name == "A" && i.kind == "class"));
+        assert!(
+            res.items
+                .iter()
+                .any(|i| i.name == "top" && i.kind == "func")
+        );
+        let method = res.items.iter().find(|i| i.name == "m").unwrap();
+        assert_eq!(method.depth, 2);
+
+        let rs = "struct Foo;\nimpl Foo {\n    fn bar(&self) {}\n}\n";
+        let res = outline_for_path(Path::new("a.rs"), rs, 2).unwrap();
+        assert!(res.items.iter().any(|i| i.name == "Foo"));
+        assert!(res.items.iter().any(|i| i.name == "bar"));
+
+        assert!(outline_for_path(Path::new("a.unknown"), "x", 2).is_err());
+    }
+
+    #[test]
+    fn outline_marks_syntax_errors() {
+        let res = outline_for_path(Path::new("a.py"), "def broken(:\n    pass\n", 2).unwrap();
+        assert!(res.has_errors);
     }
 }

@@ -13,3 +13,28 @@ dg-agents = { path = "../dg-agents" }
 dg-permissions = { path = "../dg-permissions" }
 dg-skills = { path = "../dg-skills" }
 dg-mcp = { path = "../dg-mcp" }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+toml_edit = { workspace = true }
+blake3 = { workspace = true }
+futures-util = { workspace = true }
+similar = { workspace = true }
+notify = { workspace = true }
+jiff = { workspace = true }
+# Only needed by `src/testing.rs` (feature `testing`).
+tempfile = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+dg-tools = { path = "../dg-tools", features = ["testing"] }
+
+[features]
+# `dg_core::testing` fixture and stubs (§20.4).
+testing = ["dep:tempfile"]

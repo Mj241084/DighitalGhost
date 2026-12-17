@@ -5,10 +5,16 @@ edition.workspace = true
 
 [dependencies]
 dg-types = { path = "../dg-types" }
-dg-core = { path = "../dg-core" }
 dg-store = { path = "../dg-store" }
+dg-core = { path = "../dg-core", features = ["testing"] }
 dg-providers = { path = "../dg-providers" }
 dg-tools = { path = "../dg-tools" }
+dg-agents = { path = "../dg-agents" }
+dg-permissions = { path = "../dg-permissions" }
 dg-telegram = { path = "../dg-telegram" }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
 anyhow = { workspace = true }
+serde_json = { workspace = true }
+clap = { workspace = true }
+futures-util = { workspace = true }

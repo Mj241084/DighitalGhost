@@ -2368,6 +2368,7 @@ PYTHONUTF8 = '1'
 | `keep_awake_while_running` | true | G | L | بیدار نگه داشتن سیستم (§9.5) |
 | `keep_awake.release_s` | 60 | G | L | تأخیر رها کردن پس از بیکار شدن |
 | `keep_awake.max_wait_s` | 28800 | G | L | سقف بیدار نگه داشتن در `waiting_user` و `waiting_permission` (§9.5) |
+| `keep_awake.warn_lead_s` | 600 | G | L | چند ثانیه پیش از سقف، `WarnRelease` فرستاده شود (§9.5) |
 | `git.path` | auto | G | R | مسیر اجرایی `git` |
 | `git.status_timeout_ms` | 2000 | G | L | timeout وضعیت dirty |
 | `git.cache_s` | 3 | G | L | cache نام شاخه |
@@ -2562,7 +2563,7 @@ PYTHONUTF8 = '1'
 | `net.wait_max_min` | 30 | G | L | سقف انتظار `waiting_network` (0 = بی‌نهایت) |
 | `net.circuit_failures` | 3 | G | L | خطای پشت‌سرهم برای باز شدن circuit |
 | `net.circuit_open_s` | 30 | G | L | مدت باز ماندن circuit |
-| `net.probe_interval_s` | `5..30` | G | L | بازه‌ی آزمون اتصال (backoff) |
+| `net.probe_min_s` / `net.probe_max_s` | 5 / 30 | G | L | بازه‌ی آزمون اتصال (backoff؛ انحراف ۲۳) |
 | `net.tcp_keepalive_s` | 30 | G | R | TCP keepalive |
 | `net.http2_keepalive_s` | 15 | G | R | ping HTTP/2 |
 | `net.pool_idle_s` | 30 | G | R | عمر اتصال بیکار |

@@ -1,4 +1,9 @@
-//! Windows process management: Job Objects, ConPTY persistent shells, and clean cancellation (§9.3).
+//! Windows process management: Job Objects, ConPTY persistent shells, and clean
+//! cancellation (§9.3).
+//!
+//! Marker/ANSI helpers are platform independent so the shell tools can reuse
+//! them; every OS-specific piece is Windows-only and has a no-op fallback so the
+//! crate still builds on other platforms (v1 targets Windows only, §0).
 
 #[cfg(windows)]
 use std::io::{Read, Write};
@@ -9,12 +14,109 @@ use std::sync::{Arc, mpsc};
 #[cfg(windows)]
 use std::time::{Duration, Instant};
 
-#[cfg(windows)]
 use dg_types::{DgError, Result};
-#[cfg(windows)]
-use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+
+// ----------------------------------------------------------------------
+// Marker wrapper and output parsing (§9.3)
+// ----------------------------------------------------------------------
+
+/// Shell flavors supported by the end-of-command marker wrapper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellFlavor {
+    PowerShell,
+    Cmd,
+    Bash,
+}
+
+impl ShellFlavor {
+    /// Maps a permission-classifier flavor (§8.4) onto the wrapper flavor.
+    #[must_use]
+    pub fn from_permission_flavor(flavor: dg_permissions::ShellFlavor) -> Self {
+        match flavor {
+            dg_permissions::ShellFlavor::Pwsh | dg_permissions::ShellFlavor::PowerShell => {
+                Self::PowerShell
+            }
+            dg_permissions::ShellFlavor::Cmd => Self::Cmd,
+            dg_permissions::ShellFlavor::Bash => Self::Bash,
+        }
+    }
+
+    /// Wraps `cmd` so the shell prints a unique `__DG_END_<nonce>_<exit>` line
+    /// after the command finishes.
+    #[must_use]
+    pub fn wrap_command(&self, cmd: &str, nonce: &str) -> String {
+        match self {
+            Self::PowerShell => format!(
+                "{cmd}; $__dg_ok = $?; if ($__dg_ok) {{ $__dg_ec = if ($null -ne $LASTEXITCODE) {{ $LASTEXITCODE }} else {{ 0 }} }} else {{ $__dg_ec = if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {{ $LASTEXITCODE }} else {{ 1 }} }}; Write-Output \"__DG_END_{nonce}_$__dg_ec\"\r\n"
+            ),
+            Self::Cmd => format!("{cmd} & call echo __DG_END_{nonce}_%ERRORLEVEL%\r\n"),
+            Self::Bash => format!("{cmd}; printf '\\n__DG_END_{nonce}_%d\\n' $?\n"),
+        }
+    }
+}
+
+/// Removes ANSI escape sequences (and turns cursor-position moves into newlines).
+#[must_use]
+pub fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    chars.next();
+                    for nc in chars.by_ref() {
+                        if ('@'..='~').contains(&nc) {
+                            if nc == 'H' || nc == 'f' {
+                                out.push('\n');
+                            }
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    chars.next();
+                    // `chars.peek()` is used inside, so this cannot be a `for` loop.
+                    #[allow(clippy::while_let_on_iterator)]
+                    while let Some(nc) = chars.next() {
+                        if nc == '\x07' {
+                            break;
+                        }
+                        if nc == '\x1b' && chars.peek() == Some(&'\\') {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Parses `__DG_END_<nonce>_<exit>` from a shell output line.
+#[must_use]
+pub fn parse_end_marker(line: &str, nonce: &str) -> Option<i32> {
+    let prefix = format!("__DG_END_{nonce}_");
+    let clean = strip_ansi(line);
+    let trimmed = clean.trim_end_matches(['\r', '\n']).trim();
+    let rest = trimmed.strip_prefix(&prefix)?;
+    rest.parse::<i32>().ok()
+}
+
+// ----------------------------------------------------------------------
+// Windows implementation
+// ----------------------------------------------------------------------
+
 #[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+#[cfg(windows)]
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+};
 #[cfg(windows)]
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -23,8 +125,8 @@ use windows::Win32::System::JobObjects::{
 };
 #[cfg(windows)]
 use windows::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, CreateProcessW, OpenProcess, PROCESS_ALL_ACCESS,
-    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CreateProcessW, OpenProcess, OpenThread,
+    PROCESS_ALL_ACCESS, PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, THREAD_SUSPEND_RESUME,
 };
 #[cfg(windows)]
 use windows::core::PWSTR;
@@ -99,6 +201,59 @@ impl Drop for JobObject {
     }
 }
 
+/// Creation flags for `tokio::process::Command` shells: no console window and
+/// started suspended so it can be attached to a Job Object before it runs (§9.3).
+#[cfg(windows)]
+#[must_use]
+pub fn suspended_no_window_flags() -> u32 {
+    (CREATE_SUSPENDED | CREATE_NO_WINDOW).0
+}
+
+/// Assigns a suspended process to `job` and resumes its primary thread (§9.3).
+#[cfg(windows)]
+pub fn assign_and_resume_pid(job: &JobObject, pid: u32) -> Result<()> {
+    job.assign_pid(pid)?;
+    resume_primary_thread(pid)
+}
+
+/// Resumes the primary thread of `pid` using a Toolhelp32 thread snapshot.
+#[cfg(windows)]
+pub fn resume_primary_thread(pid: u32) -> Result<()> {
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)
+            .map_err(|e| DgError::Process(format!("CreateToolhelp32Snapshot: {e}")))?;
+        let mut entry = THREADENTRY32 {
+            dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
+        let mut thread_id: Option<u32> = None;
+        if Thread32First(snapshot, &mut entry).is_ok() {
+            loop {
+                if entry.th32OwnerProcessID == pid {
+                    thread_id = Some(entry.th32ThreadID);
+                    break;
+                }
+                if Thread32Next(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+        let tid =
+            thread_id.ok_or_else(|| DgError::Process(format!("no thread found for pid {pid}")))?;
+        let thread = OpenThread(THREAD_SUSPEND_RESUME, false, tid)
+            .map_err(|e| DgError::Process(format!("OpenThread({tid}): {e}")))?;
+        let previous = ResumeThread(thread);
+        let _ = CloseHandle(thread);
+        if previous == u32::MAX {
+            return Err(DgError::Process(format!(
+                "ResumeThread failed for pid {pid}"
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// Spawns a command suspended, assigns it to a `JobObject`, and resumes it (race-free).
 #[cfg(windows)]
 pub fn spawn_suspended_in_job(command_line: &str) -> Result<(JobObject, u32, HANDLE)> {
@@ -145,82 +300,13 @@ pub fn spawn_suspended_in_job(command_line: &str) -> Result<(JobObject, u32, HAN
     }
 }
 
-#[cfg(windows)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShellFlavor {
-    PowerShell,
-    Cmd,
-    Bash,
-}
-
-#[cfg(windows)]
-impl ShellFlavor {
-    pub fn wrap_command(&self, cmd: &str, nonce: &str) -> String {
-        match self {
-            ShellFlavor::PowerShell => format!(
-                "{cmd}; $__dg_ok = $?; if ($__dg_ok) {{ $__dg_ec = if ($null -ne $LASTEXITCODE) {{ $LASTEXITCODE }} else {{ 0 }} }} else {{ $__dg_ec = if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {{ $LASTEXITCODE }} else {{ 1 }} }}; Write-Output \"__DG_END_{nonce}_$__dg_ec\"\r\n"
-            ),
-            ShellFlavor::Cmd => format!("{cmd} & call echo __DG_END_{nonce}_%ERRORLEVEL%\r\n"),
-            ShellFlavor::Bash => format!("{cmd}; printf '\\n__DG_END_{nonce}_%d\\n' $?\n"),
-        }
-    }
-}
-
-#[cfg(windows)]
-pub fn strip_ansi(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            match chars.peek().copied() {
-                Some('[') => {
-                    chars.next();
-                    while let Some(nc) = chars.next() {
-                        if ('@'..='~').contains(&nc) {
-                            if nc == 'H' || nc == 'f' {
-                                out.push('\n');
-                            }
-                            break;
-                        }
-                    }
-                }
-                Some(']') => {
-                    chars.next();
-                    while let Some(nc) = chars.next() {
-                        if nc == '\x07' {
-                            break;
-                        }
-                        if nc == '\x1b' && chars.peek() == Some(&'\\') {
-                            chars.next();
-                            break;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
-#[cfg(windows)]
-pub fn parse_end_marker(line: &str, nonce: &str) -> Option<i32> {
-    let prefix = format!("__DG_END_{nonce}_");
-    let clean = strip_ansi(line);
-    let trimmed = clean.trim_end_matches(&['\r', '\n'][..]).trim();
-    let rest = trimmed.strip_prefix(&prefix)?;
-    rest.parse::<i32>().ok()
-}
-
 /// Persistent ConPTY shell with Job Object cleanup and non-hanging close order (§9.3).
 #[cfg(windows)]
 pub struct ConPtyShell {
     flavor: ShellFlavor,
     job: Option<JobObject>,
     child: Option<Box<dyn portable_pty::Child + Send + Sync>>,
-    master: Option<Box<dyn MasterPty + Send>>,
+    master: Option<Box<dyn portable_pty::MasterPty + Send>>,
     writer: Option<Box<dyn Write + Send>>,
     output_rx: mpsc::Receiver<Vec<u8>>,
     reader_handle: Option<std::thread::JoinHandle<()>>,
@@ -230,6 +316,8 @@ pub struct ConPtyShell {
 #[cfg(windows)]
 impl ConPtyShell {
     pub fn spawn(flavor: ShellFlavor) -> Result<Self> {
+        use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {
@@ -399,6 +487,41 @@ impl ConPtyShell {
     }
 }
 
+// ----------------------------------------------------------------------
+// Non-Windows fallbacks (kept so the crate stays platform-agnostic)
+// ----------------------------------------------------------------------
+
+/// No-op Job Object stand-in for non-Windows builds.
+#[cfg(not(windows))]
+#[derive(Debug, Default)]
+pub struct JobObject;
+
+#[cfg(not(windows))]
+impl JobObject {
+    pub fn new_kill_on_close() -> Result<Self> {
+        Ok(Self)
+    }
+
+    pub fn assign_pid(&self, _pid: u32) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn terminate(&self, _exit_code: u32) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+#[must_use]
+pub fn suspended_no_window_flags() -> u32 {
+    0
+}
+
+#[cfg(not(windows))]
+pub fn assign_and_resume_pid(_job: &JobObject, _pid: u32) -> Result<()> {
+    Ok(())
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
@@ -441,6 +564,21 @@ mod tests {
             !stdout.contains(&marker),
             "orphan node process remained: {stdout}"
         );
+    }
+
+    #[test]
+    fn suspended_process_is_assigned_to_job_and_resumed() {
+        // Mirrors what the shell tools do with `tokio::process` children.
+        let (job, pid, handle) =
+            spawn_suspended_in_job("cmd.exe /C \"ping -n 6 127.0.0.1 > NUL\"").unwrap();
+        assert!(pid > 0);
+        // The process was already resumed by spawn_suspended_in_job; resuming the
+        // primary thread again must succeed (it just returns the previous count).
+        resume_primary_thread(pid).unwrap();
+        let _ = job.terminate(1);
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
     }
 
     #[test]

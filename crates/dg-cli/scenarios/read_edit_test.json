@@ -1,0 +1,6 @@
+[
+  [{"tool": {"name": "read_file", "args": {"path": "hello.txt"}}}],
+  [{"tool": {"name": "edit_file", "args": {"path": "hello.txt", "old_text": "hello", "new_text": "goodbye"}}}],
+  [{"tool": {"name": "shell_run", "args": {"command": "Get-Content hello.txt"}}}],
+  [{"text": "Done: greeting changed."}]
+]

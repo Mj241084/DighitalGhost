@@ -1,0 +1,6 @@
+data: {"candidates":[{"content":{"role":"model","parts":[{"text":"With the signature part","thought":true,"thoughtSignature":"Chkhandling"}]},"index":0}],"usageMetadata":{"promptTokenCount":120,"cachedContentTokenCount":20,"totalTokenCount":140}}
+
+data: {"candidates":[{"content":{"role":"model","parts":[{"text":"Checking the repo"}]},"index":0}],"usageMetadata":{"promptTokenCount":120,"cachedContentTokenCount":20,"candidatesTokenCount":12,"thoughtsTokenCount":8,"totalTokenCount":140}}
+
+data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"glob","args":{"pattern":"**/*.rs","path":"crates"}}}]},"index":0,"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"cachedContentTokenCount":20,"candidatesTokenCount":18,"thoughtsTokenCount":8,"totalTokenCount":146}}
+

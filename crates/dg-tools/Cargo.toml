@@ -6,8 +6,33 @@ edition.workspace = true
 [dependencies]
 dg-types = { path = "../dg-types" }
 dg-syntax = { path = "../dg-syntax" }
-portable-pty = { workspace = true }
+dg-permissions = { path = "../dg-permissions" }
+dg-store = { path = "../dg-store" }
+async-trait = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+blake3 = { workspace = true }
+similar = { workspace = true }
+ignore = { workspace = true }
+globset = { workspace = true }
+grep-searcher = { workspace = true }
+grep-regex = { workspace = true }
+regex = { workspace = true }
+portable-pty = { workspace = true }
+bytes = { workspace = true }
+# Only needed by `src/testing.rs` and the failpoints (feature `testing`).
+dg-bus = { path = "../dg-bus", optional = true }
+tempfile = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true }
+
+[dev-dependencies]
+dg-bus = { path = "../dg-bus" }
+tempfile = { workspace = true }
+
+[features]
+# Test harness (`dg_tools::testing::harness`) and failpoint injection (§20.4).
+testing = ["dep:dg-bus", "dep:tempfile"]
