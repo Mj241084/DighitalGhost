@@ -2041,11 +2041,8 @@ export default {
 | 2 | §17.7 | bidi، IME فارسی و ZWNJ در GPUI روی ویندوز (در `gpui 0.3.0` پشتیبانی ناقص UAX #9 دیده شد) | 0-A (ابتدای فاز 2) |
 | 3 | §17.7 | پایداری Direct3D 11 زیر فشار (گزارش‌های فریز و fork لایه‌ی ویندوز) | 0-A (ابتدای فاز 2) |
 | 5 | §9.3 | wrapper نشانگر پایان فقط برای `bash` (برای `pwsh`/`powershell.exe` و `cmd.exe` در `0-C` بسته شد) | 1 |
-| 7 | §6.2 | `Opaque` در Gemini (`thoughtSignature`) بسته شد؛ مورد باقیمانده: رفتار `signature` در Anthropic مستقیم و `openai_responses` | 1 |
-| 8 | §6.4 | `cache_control` Anthropic: breakpointها و حداقل طول (حدود 1024 توکن) | 1 |
-| 9 | §7.1 | Responses API (`openai_responses`) | 1 |
-| 11 | §7.4 | نگاشت effort هر provider و محدودیت‌ها (مثلاً `temperature` و `top_k` با thinking فعال) | 1 |
-| 12 | §7.5 | شمارش `thoughtsTokenCount` در Gemini به‌عنوان بخشی از خروجی صورتحساب | 1 |
+| 7 | §6.2 | `Opaque` در Gemini (`thoughtSignature`) بسته شد؛ مورد باقیمانده: رفتار `signature` در Anthropic مستقیم و بازپخش آیتم reasoning روی یک مدل استدلالی `openai_responses` | 1 (جزئی) |
+| 8 | §6.4 | `cache_control` روی `api.gapgpt.ir` تأیید شد (روتر `cache_read=13515` را حتی با `hints=false` برگرداند و `input_tokens` را جمع `uncached+cache_read` گزارش کرد)؛ Anthropic مستقیم باز مانده | 1 (جزئی) |
 | 13 | §12.4 | برای Gemini (`responseSchema`) تأیید شد؛ برای `openai_chat` روی routerها timeout داشت (پس fallback متن خام در `vision` قطعی شود) | 3 |
 | 17 | §14.1 | سقف‌های مشخصات Agent Skills (نام 64، توضیح 1024) | 4 |
 | 18 | §14.5 | دستورها، مسیرها و متغیرهای telemetry در `npx skills` | 4 |
@@ -2053,13 +2050,10 @@ export default {
 | 21 | §18.4 | long poll ۲۵ ثانیه‌ای روی Workers و edge تأیید شد؛ سقف حجم ۲۰MB دانلود فایل برای بات‌ها بررسی نهایی شود | 5 |
 | 23 | §18.8 | رفتار `SetSuspendState` وقتی hibernation فعال است | 6 |
 | 24 | §20.1، §20.3 | RAM پایه‌ی GPUI و حجم نهایی باینری | 2 |
-| 28 | §8.4 | فهرست دقیق گزینه‌های سخت‌سازی git (`core.fsmonitor`، `diff.external`، `--no-ext-diff`، `--no-textconv`، استثنای pathspec) و رفتار فیلترهای `.gitattributes` | 1 |
-| 29 | §4.7، §8.3 | دوام rename روی NTFS و `MOVEFILE_WRITE_THROUGH` | 1 |
-| 30 | §6.4 | breakpoint میانی و پنجرهٔ lookback در Anthropic؛ caching خودکار برای routerها و Bedrock؛ اثر تغییر `effort` و thinking بر کش | 1 |
-| 31 | §6.6 | رفتار هر provider با پیام‌های هم‌نقش متوالی و پیام assistant خالی | 1 |
+| 30 | §6.4 | breakpoint میانی و پنجرهٔ lookback در Anthropic؛ اثر تغییر `effort` و thinking بر کش | 1 (جزئی) |
 | 32 | §12.6 | رفتار بررسی SSRF هنگام استفاده از `net.proxy` | 3 |
 
-**یادداشت بازبینی:** مواردی که با اجرای واقعی بسته شدند (4، 6، 10، 14، 15، 16، 20، 22) از جدول حذف شدند و موارد 5، 7، 13 و 24 به‌روز شدند (§23.6).
+**یادداشت بازبینی:** مواردی که با اجرای واقعی بسته شدند (4، 6، 10، 14، 15، 16، 20، 22 و در فاز 1: **9**، **11**، **12**، **28**، **29** و **31**) از جدول حذف شدند و موارد 5، 7، 8، 13، 24 و 30 به‌روز شدند (§23.6).
 
 **موارد TBV تازه (فونت‌ها، §17.9):** (25) پشتیبانی GPUI از فهرست fallback فونت برای هر glyph (لاتین از Geist، فارسی از Vazirmatn) و از OpenType ligature برای JetBrains Mono؛ (26) مجوز Satoshi (Fontshare) برای بسته‌بندی در برنامه؛ (27) حجم نهایی فونت‌های بسته‌بندی‌شده. هر سه در spike 0-A بررسی شوند.
 
@@ -2114,6 +2108,12 @@ export default {
 - با بسته‌شدن اسپایک‌های `0-C`، `0-D`، `0-E`، `0-F` و تست پروتکل‌های `openai_chat`، `anthropic` و `gemini` در `0-B`، پیش‌نیازهای شروع **فاز ۱** تکمیل شده است.
 - باقیمانده برای فاز ۱: تست `cache_control` و `openai_responses`، و اضافه‌کردن wrapper `bash` (در صورت فعال‌سازی در فاز ۱). باقیمانده برای ابتدای فاز ۲: تست تعاملی `spikes/gpui-rtl-spike` برای تصمیم نهایی GO/NO-GO روی `gpui-kit`.
 - نتیجه‌ی عملیاتی ثابت‌شده: بات اختصاصی DigitalGhost نباید webhook داشته باشد (§18.3) و پارسر آداپتورهای provider باید نسبت به فیلدهای اضافی routerها (مثل `billing_usage`) و نبود `signature_delta` مقاوم باشد.
+- **فاز ۱ (هسته headless — ۲۶ دسامبر ۲۰۲۶):** تمام crateهای هسته (`dg-types`، `dg-store`، `dg-bus`، `dg-permissions`، `dg-syntax`، `dg-tools`، `dg-providers`، `dg-agents`، `dg-core`، `dg-cli`) و هر ۱۸ مورد پذیرش §21 پیاده‌سازی و سبز شدند (**184 passed, 0 failed**). TBV 28 (`rewrite_readonly_git` و `git_hardening.rs`) و TBV 29 (`MOVEFILE_WRITE_THROUGH`) بسته شدند. باگ تخمین `tokens_after` پس از compaction (`compaction.rs`) و ناهماهنگی شمارش کاراکتر در `estimate_usage` (#50) اصلاح شدند.
+- **نتایج زندهٔ `dg-cli probe` (۲۶ دسامبر ۲۰۲۶):**
+  - `gemini-3.5-flash-lite` (`gemini-hermes-router`): `thoughts` (TBV 12) → `thoughtsTokenCount=151`، `candidatesTokenCount=154`، `promptTokenCount=21`؛ `roles` (TBV 31) → پذیرفته؛ `effort` (TBV 11) → `low`/`medium`/`high` همگی پذیرفته.
+  - `deepseek-v4-flash` (`api.gapgpt.ir/v1`, `openai_chat`): `cache` → دور ۱: `uncached=6339`، دور ۲: `uncached=195, cache_read=6144`؛ `roles` → پذیرفته؛ `effort` → `low`/`medium`/`high` همگی پذیرفته.
+  - `claude-haiku-5-5` (`api.gapgpt.ir`, `anthropic`): `cache` (TBV 8/30) → دور ۱ (`hints=true`): `uncached=4, cache_write=13515`؛ دور ۲ (`hints=true`): `uncached=13519, cache_read=13515` (روتر در cache-hit مقدار `input_tokens` را جمع گزارش می‌کند و روی `hints=false` هم کش را برگرداند)؛ `effort` → `off`/`low`/`medium`/`high`/`max` همگی پذیرفته؛ `roles` → پذیرفته.
+  - `gpt-4.1-mini` (`api.gapgpt.ir/v1`, `openai_responses`, TBV 9): دور ۱ `ToolUse (echo)` و دور ۲ `EndTurn` با `usage: uncached=83, output=13` موفق (`opaques=0` چون مدل غیراستدلالی است؛ مدل استدلالی و Anthropic مستقیم در TBV 7/8/30 باقی).
 
 ## 24. پایداری در برابر اختلال شبکه
 

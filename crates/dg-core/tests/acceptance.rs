@@ -1258,6 +1258,744 @@ async fn t03b_cancel_during_shell_kills_the_tree_without_orphans() {
     );
 }
 
+/// §21 #5 — fallback chain reacts to 429, 503, 401 and 400 according to §7.6 / §7.7.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn t05_fallback_chain_reacts_to_each_error_class() {
+    use dg_core::testing::{seed_endpoint, seed_model};
+    use dg_store::ChainStep;
+    use dg_types::{ErrorClass, ModelError, UsageQuery};
+
+    let make_chain = |ma: dg_types::ModelId, mb: dg_types::ModelId| {
+        vec![
+            ChainStep {
+                profile: "general".to_owned(),
+                position: 0,
+                model_id: ma,
+                effort: None,
+                key_ids_json: None,
+                max_failures: 2,
+                timeout_s: None,
+                params_json: "{}".to_owned(),
+            },
+            ChainStep {
+                profile: "general".to_owned(),
+                position: 1,
+                model_id: mb,
+                effort: None,
+                key_ids_json: None,
+                max_failures: 2,
+                timeout_s: None,
+                params_json: "{}".to_owned(),
+            },
+        ]
+    };
+
+    // 429: immediate key cooldown + fallback to B + FallbackSwitched + 2 usage rows (one ok=false).
+    {
+        let fx = Fixture::new(FixtureOpts {
+            steps: vec![
+                MockStep::default().with(MockEvent::Error(
+                    ModelError::new(ErrorClass::RateLimit, "rate limited").with_retry_after(3600),
+                )),
+                MockStep::text("from B"),
+            ],
+            ..FixtureOpts::default()
+        })
+        .await;
+        let ep_b = seed_endpoint(&fx.core, "mock-b", fx.port).await;
+        let model_b = seed_model(&fx.core, &ep_b, "mock-model-b", None).await;
+        fx.core
+            .store()
+            .set_chain("general", make_chain(fx.model.clone(), model_b))
+            .await
+            .expect("chain");
+        let s = fx.session(Mode::Safe).await;
+
+        let resp = fx.call_profile("general", &s).await.expect("fallback ok");
+        assert!(resp.text.contains("from B"), "{resp:?}");
+        let keys_a = fx
+            .core
+            .store()
+            .list_endpoint_keys(&fx.endpoint)
+            .await
+            .expect("keys");
+        assert_eq!(keys_a[0].status, "cooldown");
+        assert!(
+            fx.kinds(&s).await.iter().any(|k| k == "fallback_switched"),
+            "expected fallback_switched event"
+        );
+        let usage = fx
+            .core
+            .store()
+            .list_usage(UsageQuery {
+                session_id: Some(s.as_str().to_owned()),
+                ..Default::default()
+            })
+            .await
+            .expect("usage");
+        assert_eq!(usage.len(), 2, "{usage:?}");
+        assert_eq!(usage.iter().filter(|u| !u.ok).count(), 1);
+    }
+
+    // 503 / Overloaded: moves to B after exhausting max_failures on A.
+    {
+        let fx = Fixture::new(FixtureOpts {
+            steps: vec![
+                MockStep::default().with(MockEvent::Error(ModelError::new(
+                    ErrorClass::Overloaded,
+                    "busy-1",
+                ))),
+                MockStep::default().with(MockEvent::Error(ModelError::new(
+                    ErrorClass::Overloaded,
+                    "busy-2",
+                ))),
+                MockStep::default().with(MockEvent::Error(ModelError::new(
+                    ErrorClass::Overloaded,
+                    "busy-3",
+                ))),
+                MockStep::text("from B"),
+            ],
+            ..FixtureOpts::default()
+        })
+        .await;
+        let ep_b = seed_endpoint(&fx.core, "mock-b", fx.port).await;
+        let model_b = seed_model(&fx.core, &ep_b, "mock-model-b", None).await;
+        fx.core
+            .store()
+            .set_chain("general", make_chain(fx.model.clone(), model_b))
+            .await
+            .expect("chain");
+        let s = fx.session(Mode::Safe).await;
+
+        let resp = fx.call_profile("general", &s).await.expect("fallback ok");
+        assert!(resp.text.contains("from B"), "{resp:?}");
+        assert!(
+            fx.kinds(&s).await.iter().any(|k| k == "fallback_switched"),
+            "expected fallback_switched event"
+        );
+    }
+
+    // 401: key A marked invalid; on the second call A is skipped without sending a request.
+    {
+        let fx = Fixture::new(FixtureOpts {
+            steps: vec![
+                MockStep::default().with(MockEvent::Error(
+                    ModelError::new(ErrorClass::Auth, "bad key").with_status(401),
+                )),
+                MockStep::text("from B first"),
+                MockStep::text("from B second"),
+            ],
+            ..FixtureOpts::default()
+        })
+        .await;
+        let ep_b = seed_endpoint(&fx.core, "mock-b", fx.port).await;
+        let model_b = seed_model(&fx.core, &ep_b, "mock-model-b", None).await;
+        fx.core
+            .store()
+            .set_chain("general", make_chain(fx.model.clone(), model_b))
+            .await
+            .expect("chain");
+        let s = fx.session(Mode::Safe).await;
+
+        let r1 = fx.call_profile("general", &s).await.expect("call 1");
+        assert!(r1.text.contains("from B first"));
+        let keys_a = fx
+            .core
+            .store()
+            .list_endpoint_keys(&fx.endpoint)
+            .await
+            .expect("keys");
+        assert_eq!(keys_a[0].status, "invalid");
+        let reqs_after_first = fx.mock.requests().len();
+        assert_eq!(reqs_after_first, 2);
+
+        let r2 = fx.call_profile("general", &s).await.expect("call 2");
+        assert!(r2.text.contains("from B second"));
+        assert_eq!(
+            fx.mock.requests().len(),
+            reqs_after_first + 1,
+            "invalid key A must be skipped without hitting the provider"
+        );
+    }
+
+    // 400 / BadRequest: no fallback and no key status change.
+    {
+        let fx = Fixture::new(FixtureOpts {
+            steps: vec![
+                MockStep::default().with(MockEvent::Error(
+                    ModelError::new(ErrorClass::BadRequest, "bad req").with_status(400),
+                )),
+                MockStep::text("should not reach B"),
+            ],
+            ..FixtureOpts::default()
+        })
+        .await;
+        let ep_b = seed_endpoint(&fx.core, "mock-b", fx.port).await;
+        let model_b = seed_model(&fx.core, &ep_b, "mock-model-b", None).await;
+        fx.core
+            .store()
+            .set_chain("general", make_chain(fx.model.clone(), model_b))
+            .await
+            .expect("chain");
+        let s = fx.session(Mode::Safe).await;
+
+        let err = fx
+            .call_profile("general", &s)
+            .await
+            .expect_err("must not fall back on 400");
+        assert_eq!(err.class, ErrorClass::BadRequest);
+        assert_eq!(fx.mock.requests().len(), 1);
+        let keys_a = fx
+            .core
+            .store()
+            .list_endpoint_keys(&fx.endpoint)
+            .await
+            .expect("keys");
+        assert_eq!(keys_a[0].status, "ok");
+    }
+}
+
+/// §21 #6 — recorded usage and cost match manual arithmetic, unpriced models increment
+/// `unpriced_calls`, and a retried failure is recorded with `ok = false`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn t06_cost_matches_manual_calculation() {
+    use dg_core::testing::seed_model;
+    use dg_types::{ErrorClass, ModelError, RawUsage, UsageQuery};
+
+    let fx = Fixture::new(FixtureOpts {
+        set: vec![("retry.main_max", "3")],
+        steps: vec![
+            MockStep::text("priced").with(MockEvent::Usage(RawUsage {
+                input_uncached: 1000,
+                cache_read: 2000,
+                cache_write: 500,
+                output: 300,
+                reasoning: 0,
+            })),
+            MockStep::text("unpriced").with(MockEvent::Usage(RawUsage {
+                input_uncached: 100,
+                cache_read: 0,
+                cache_write: 0,
+                output: 50,
+                reasoning: 0,
+            })),
+            MockStep::default().with(MockEvent::Error(ModelError::new(
+                ErrorClass::RateLimit,
+                "try again",
+            ))),
+            MockStep::text("recovered").with(MockEvent::Usage(RawUsage {
+                input_uncached: 10,
+                cache_read: 0,
+                cache_write: 0,
+                output: 5,
+                reasoning: 0,
+            })),
+        ],
+        ..FixtureOpts::default()
+    })
+    .await;
+
+    // Set full pricing (including cache read/write) on the seeded model.
+    let mut m = fx
+        .core
+        .store()
+        .get_model(&fx.model)
+        .await
+        .expect("get")
+        .expect("row");
+    m.price_in = Some(3.0);
+    m.price_out = Some(15.0);
+    m.price_cache_read = Some(0.3);
+    m.price_cache_write = Some(3.75);
+    fx.core.store().upsert_model(m).await.expect("upsert");
+
+    let s = fx.session(Mode::Safe).await;
+    fx.say(&s, "first").await;
+
+    let expected_cost = (1000.0 * 3.0 + 2000.0 * 0.3 + 500.0 * 3.75 + 300.0 * 15.0) / 1e6;
+    let totals = fx
+        .core
+        .store()
+        .usage_totals(s.as_str())
+        .await
+        .expect("totals");
+    assert!(
+        (totals.cost_usd - expected_cost).abs() < 1e-12,
+        "cost {} != expected {}",
+        totals.cost_usd,
+        expected_cost
+    );
+    let hit_rate = totals.cache_hit_rate();
+    assert!(
+        (hit_rate - (2000.0 / 3500.0)).abs() < 1e-12,
+        "hit_rate {hit_rate}"
+    );
+
+    // Switch to an unpriced model: cost stays unchanged and unpriced_calls becomes 1.
+    let unpriced = seed_model(&fx.core, &fx.endpoint, "unpriced-model", None).await;
+    fx.core
+        .set_model(s.clone(), unpriced, None)
+        .await
+        .expect("set model");
+    fx.say(&s, "second").await;
+
+    let totals = fx
+        .core
+        .store()
+        .usage_totals(s.as_str())
+        .await
+        .expect("totals 2");
+    assert_eq!(totals.unpriced_calls, 1, "{totals:?}");
+    assert!(
+        (totals.cost_usd - expected_cost).abs() < 1e-12,
+        "unpriced call must not change cost: {} != {}",
+        totals.cost_usd,
+        expected_cost
+    );
+
+    // Retried failure: recorded with ok = false and counted in calls.
+    fx.say(&s, "third").await;
+    let rows = fx
+        .core
+        .store()
+        .list_usage(UsageQuery {
+            session_id: Some(s.as_str().to_owned()),
+            ..Default::default()
+        })
+        .await
+        .expect("usage rows");
+    assert!(
+        rows.iter().any(|r| !r.ok),
+        "retried failure must be recorded with ok=false: {rows:?}"
+    );
+    let totals = fx
+        .core
+        .store()
+        .usage_totals(s.as_str())
+        .await
+        .expect("totals 3");
+    assert_eq!(totals.calls, rows.len() as u64);
+    assert!(totals.failed_calls >= 1);
+}
+
+/// §21 #15 — keep-awake holds during activity, warns before `max_wait_s`, releases while waiting
+/// for an unanswered question, re-acquires when answered, and releases after turn finish +
+/// `release_s`. A live shell holds keep-awake past the wait cap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn t15_keep_awake_warns_releases_reacquires_and_holds_for_shell() {
+    use dg_core::testing::RecordingBackend;
+    use std::sync::Arc;
+
+    async fn wait_calls(rec: &RecordingBackend, want: &[bool], secs: u64) {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        loop {
+            let got = rec.calls();
+            if got == want {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for keep-awake calls {want:?}, last seen {got:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    // (a) Unanswered question: Hold -> warn Notice -> Release -> answer -> Hold -> finish -> Release.
+    {
+        let rec = Arc::new(RecordingBackend::default());
+        let fx = Fixture::new(FixtureOpts {
+            set: vec![
+                ("keep_awake.max_wait_s", "2"),
+                ("keep_awake.warn_lead_s", "1"),
+                ("keep_awake.release_s", "1"),
+            ],
+            keep_awake: Some(Arc::clone(&rec) as Arc<dyn dg_core::keepawake::KeepAwakeBackend>),
+            steps: vec![
+                MockStep::tool(
+                    "ask_user",
+                    json!({"questions": [{
+                        "id": "pick",
+                        "question": "Which one?",
+                        "options": [{"label": "first"}, {"label": "second"}]
+                    }]}),
+                ),
+                MockStep::text("done"),
+            ],
+            ..FixtureOpts::default()
+        })
+        .await;
+        let s = fx.session(Mode::Safe).await;
+        fx.send_no_wait(&s, "ask me").await;
+        fx.wait_event(&s, |k| matches!(k, EventKind::QuestionAsked { .. }), 10)
+            .await;
+
+        wait_calls(&rec, &[true], 5).await;
+        fx.wait_event(
+            &s,
+            |k| matches!(k, EventKind::Notice { text, .. } if text.contains("Keep-awake will be released")),
+            10,
+        )
+        .await;
+        wait_calls(&rec, &[true, false], 10).await;
+
+        let qid = fx.core.permissions().pending_question_ids()[0].clone();
+        fx.core
+            .answer_question(qid, json!({"pick": "first"}), Origin::Ui)
+            .await
+            .expect("answer");
+        fx.core.wait_idle(&s).await.expect("idle");
+        wait_calls(&rec, &[true, false, true, false], 10).await;
+    }
+
+    // (b) Live shell: stays held beyond `max_wait_s`.
+    #[cfg(windows)]
+    {
+        let rec = Arc::new(RecordingBackend::default());
+        let fx = Fixture::new(FixtureOpts {
+            set: vec![
+                ("keep_awake.max_wait_s", "1"),
+                ("keep_awake.warn_lead_s", "1"),
+                ("keep_awake.release_s", "1"),
+            ],
+            keep_awake: Some(Arc::clone(&rec) as Arc<dyn dg_core::keepawake::KeepAwakeBackend>),
+            steps: vec![
+                MockStep::tool(
+                    "shell_run",
+                    json!({"command": "Start-Sleep -Seconds 3", "timeout_s": 15}),
+                ),
+                MockStep::text("after shell"),
+            ],
+            ..FixtureOpts::default()
+        })
+        .await;
+        let s = fx.session(Mode::Unrestricted).await;
+        fx.send_no_wait(&s, "run sleep").await;
+        fx.wait_event(&s, |k| matches!(k, EventKind::ShellStarted { .. }), 10)
+            .await;
+        wait_calls(&rec, &[true], 5).await;
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        assert_eq!(
+            rec.calls(),
+            vec![true],
+            "keep-awake must stay held past max_wait_s while a shell is running"
+        );
+        fx.core.wait_idle(&s).await.expect("idle");
+    }
+}
+
+/// §21 #18 — provider timeout with reachable listener stays `timeout` with no `NetworkState`;
+/// unreachable listener transitions to `waiting_network` and recovers on rebind without
+/// marking the key invalid.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn t18_stream_timeout_and_network_recovery() {
+    use dg_types::{ErrorClass, ModelError};
+
+    // (a) Probe succeeds: two Timeout errors -> final error is Timeout, key stays ok, no NetworkState.
+    {
+        let fx = Fixture::new(FixtureOpts {
+            set: vec![("retry.main_max", "1")],
+            steps: vec![
+                MockStep::default().with(MockEvent::Error(ModelError::new(
+                    ErrorClass::Timeout,
+                    "silence 1",
+                ))),
+                MockStep::default().with(MockEvent::Error(ModelError::new(
+                    ErrorClass::Timeout,
+                    "silence 2",
+                ))),
+            ],
+            ..FixtureOpts::default()
+        })
+        .await;
+        let s = fx.session(Mode::Safe).await;
+        fx.core
+            .store()
+            .set_chain(
+                "general",
+                vec![dg_store::ChainStep {
+                    profile: "general".to_owned(),
+                    position: 0,
+                    model_id: fx.model.clone(),
+                    effort: None,
+                    key_ids_json: None,
+                    max_failures: 3,
+                    timeout_s: None,
+                    params_json: "{}".to_owned(),
+                }],
+            )
+            .await
+            .expect("chain");
+        let err = fx
+            .call_profile("general", &s)
+            .await
+            .expect_err("expected timeout");
+        assert_eq!(err.class, ErrorClass::Timeout);
+        assert_eq!(
+            fx.mock.requests().len(),
+            2,
+            "expected exactly one retry on timeout"
+        );
+        let keys = fx
+            .core
+            .store()
+            .list_endpoint_keys(&fx.endpoint)
+            .await
+            .expect("keys");
+        assert_eq!(keys[0].status, "ok");
+        assert!(
+            !fx.kinds(&s).await.iter().any(|k| k == "network_state"),
+            "no NetworkState should be emitted when the probe succeeds"
+        );
+    }
+
+    // (b) Probe fails: Network errors enter `waiting_network`; rebinding the same port resumes and finishes `done`.
+    {
+        let fx = Fixture::new(FixtureOpts {
+            steps: vec![
+                MockStep::default().with(MockEvent::Error(ModelError::new(
+                    ErrorClass::Network,
+                    "down 1",
+                ))),
+                MockStep::default().with(MockEvent::Error(ModelError::new(
+                    ErrorClass::Network,
+                    "down 2",
+                ))),
+                MockStep::default().with(MockEvent::Error(ModelError::new(
+                    ErrorClass::Network,
+                    "down 3",
+                ))),
+                MockStep::text("back"),
+            ],
+            ..FixtureOpts::default()
+        })
+        .await;
+        let port = fx.port;
+        fx.kill_listener();
+        // Give the aborted accept task a moment to drop the socket on Windows.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        let s = fx.session(Mode::Safe).await;
+        fx.send_no_wait(&s, "hello across outage").await;
+        fx.wait_event(
+            &s,
+            |k| matches!(k, EventKind::NetworkState { state, .. } if state == "open"),
+            10,
+        )
+        .await;
+        assert_eq!(
+            fx.core
+                .debug_session_state(&s)
+                .await
+                .expect("session state"),
+            dg_types::SessionState::WaitingNetwork,
+            "expected session_state WaitingNetwork"
+        );
+
+        match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(listener) => {
+                let rebind = tokio::spawn(async move {
+                    loop {
+                        match listener.accept().await {
+                            Ok((stream, _)) => drop(stream),
+                            Err(_) => return,
+                        }
+                    }
+                });
+                fx.wait_event(
+                    &s,
+                    |k| matches!(k, EventKind::NetworkState { state, .. } if state == "closed"),
+                    10,
+                )
+                .await;
+                fx.core.wait_idle(&s).await.expect("idle");
+                rebind.abort();
+
+                let turns = fx
+                    .core
+                    .store()
+                    .list_turns(&fx.main_run(&s).await)
+                    .await
+                    .expect("turns");
+                assert_eq!(turns[0].status, "done");
+                let keys = fx
+                    .core
+                    .store()
+                    .list_endpoint_keys(&fx.endpoint)
+                    .await
+                    .expect("keys");
+                assert_eq!(keys[0].status, "ok");
+            }
+            Err(_) => {
+                // Port race fallback documented in the brief: verify cancel succeeds cleanly.
+                fx.core
+                    .cancel_turn(s.clone(), CancelScope::Turn)
+                    .await
+                    .expect("cancel");
+                fx.core.wait_idle(&s).await.expect("idle");
+                let turns = fx
+                    .core
+                    .store()
+                    .list_turns(&fx.main_run(&s).await)
+                    .await
+                    .expect("turns");
+                assert_eq!(turns[0].status, "cancelled");
+            }
+        }
+    }
+}
+
+/// §21 #7 — full compaction via `core.compact`: prunes large tool output, lowers estimated tokens
+/// (#50), keeps exactly one active summary first with the highest seq, marks read files partial,
+/// rejects full `write_file` with `partial_read` and allows `edit_file`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn t07_compaction_prunes_and_preserves_invariants() {
+    use dg_permissions::key_of;
+
+    let big_a = (1..=120)
+        .map(|i| format!("line {i:03} alpha beta gamma delta\n"))
+        .collect::<String>();
+    let fx = Fixture::new(FixtureOpts {
+        set: vec![("context.keep_turns", "1"), ("context.prune_chars", "400")],
+        files: vec![
+            ("a.txt", big_a.clone()),
+            ("b.txt", "small file b\n".to_owned()),
+        ],
+        steps: vec![
+            MockStep::tool("read_file", json!({"path": "a.txt"})),
+            MockStep::text("read a"),
+            MockStep::tool("read_file", json!({"path": "b.txt"})),
+            MockStep::text("read b"),
+            MockStep::tool("list_dir", json!({"path": "."})),
+            MockStep::text("listed 1"),
+            MockStep::tool("list_dir", json!({"path": "."})),
+            MockStep::text("listed 2"),
+            MockStep::summary("SUMMARY-1"),
+            MockStep::tool("write_file", json!({"path": "a.txt", "content": big_a})),
+            MockStep::tool(
+                "edit_file",
+                json!({"path": "a.txt", "old_text": "line 001 alpha", "new_text": "line 001 ALPHA"}),
+            ),
+            MockStep::text("after compact"),
+        ],
+        ..FixtureOpts::default()
+    })
+    .await;
+    let s = fx.session(Mode::Safe).await;
+    fx.say(&s, "turn 1").await;
+    fx.say(&s, "turn 2").await;
+    fx.say(&s, "turn 3").await;
+    fx.say(&s, "turn 4").await;
+
+    fx.core.compact(s.clone()).await.expect("compact");
+    let run = fx.main_run(&s).await;
+
+    // ContextCompacted emitted with tokens_after < tokens_before.
+    let compacted = fx
+        .events(&s)
+        .await
+        .into_iter()
+        .find_map(|e| match e.kind {
+            EventKind::ContextCompacted {
+                tokens_before,
+                tokens_after,
+                ..
+            } => Some((tokens_before, tokens_after)),
+            _ => None,
+        })
+        .expect("ContextCompacted event");
+    assert!(
+        compacted.1 < compacted.0,
+        "expected tokens_after < tokens_before, got {} -> {}",
+        compacted.0,
+        compacted.1
+    );
+
+    // Active history: one Summary, first, carrying the largest seq; older rows are compacted.
+    let active = fx
+        .core
+        .store()
+        .load_active_history(&run)
+        .await
+        .expect("active");
+    let all = fx.core.store().list_messages(&run).await.expect("all");
+    let max_seq = all.iter().map(|m| m.seq).max().expect("max seq");
+    let summary_count = active
+        .iter()
+        .filter(|m| m.blocks_json.contains("\"summary\""))
+        .count();
+    assert_eq!(summary_count, 1, "{active:?}");
+    assert!(active[0].blocks_json.contains("SUMMARY-1"));
+    assert_eq!(active[0].seq, max_seq);
+    assert!(all.iter().any(|m| m.state == "compacted"));
+
+    // Compaction request saw the pruned output placeholder.
+    let reqs = fx.mock.requests();
+    let comp_req = reqs
+        .iter()
+        .find(|r| {
+            r.messages
+                .last()
+                .is_some_and(|m| m.plain_text().contains("COMPACTION REQUEST"))
+        })
+        .expect("compaction request");
+    let comp_text: String = comp_req
+        .messages
+        .iter()
+        .flat_map(|m| m.blocks.iter())
+        .map(|b| match b {
+            Block::Text { text, .. } => text.clone(),
+            Block::ToolResult { content, .. } => content
+                .iter()
+                .filter_map(|c| c.as_text())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        comp_text.contains("[output pruned; re-run the tool to see it]"),
+        "expected pruned marker in compaction request"
+    );
+
+    // File states for a.txt and b.txt became partial (complete=false).
+    for name in ["a.txt", "b.txt"] {
+        let key = key_of(&fx.root.join(name));
+        let fs = fx
+            .core
+            .store()
+            .get_file_state(&run, &key)
+            .await
+            .expect("get_file_state")
+            .unwrap_or_else(|| panic!("missing file_state for {name}"));
+        assert!(
+            !fs.complete,
+            "{name} should be marked partial after compaction"
+        );
+    }
+
+    // Next turn: `messages[0]` carries SUMMARY-1; `write_file` gets `partial_read`; `edit_file` succeeds.
+    fx.say(&s, "continue after compact").await;
+    let last_req = fx.mock.requests().pop().expect("last request");
+    assert!(
+        last_req.messages[0].plain_text().contains("SUMMARY-1"),
+        "expected SUMMARY-1 in messages[0], got {:?}",
+        last_req.messages[0]
+    );
+    let results = fx.tool_results(&s).await;
+    let write_res = &results[results.len() - 2];
+    let edit_res = &results[results.len() - 1];
+    assert!(
+        write_res.is_error && write_res.text.contains("ERROR[partial_read]"),
+        "expected partial_read on write_file after compaction, got {write_res:?}"
+    );
+    assert!(
+        !edit_res.is_error,
+        "edit_file must succeed after compaction, got {edit_res:?}"
+    );
+}
+
 /// True when the directory tree contains a leftover `write_atomic` temp file.
 fn has_tmp_files(root: &std::path::Path) -> bool {
     let Ok(entries) = std::fs::read_dir(root) else {

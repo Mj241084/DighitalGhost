@@ -491,3 +491,141 @@ fn text_kind_summary_blocks_survive_conversion() {
             .contains("Summary of the session so far")
     );
 }
+
+/// §21 #13d — across all four protocols, `Summary + user`, `interrupted + user`, and
+/// `reminder after ToolResult` never produce consecutive same-role messages.
+#[test]
+fn role_merging_has_no_consecutive_same_role_across_all_protocols() {
+    fn assert_no_consecutive_roles(label: &str, roles: &[&str]) {
+        for pair in roles.windows(2) {
+            assert_ne!(
+                pair[0], pair[1],
+                "{label}: found consecutive role {:?} in {roles:?}",
+                pair[0]
+            );
+        }
+    }
+
+    let cases: Vec<(&str, Vec<Message>)> = vec![
+        (
+            "summary_plus_user",
+            vec![
+                Message {
+                    id: 0,
+                    role: Role::User,
+                    blocks: vec![Block::Text {
+                        text: "SUMMARY-TEXT".to_owned(),
+                        kind: TextKind::Summary,
+                    }],
+                    state: dg_types::MsgState::Complete,
+                },
+                Message::user_text("follow up"),
+            ],
+        ),
+        (
+            "interrupted_plus_user",
+            vec![
+                Message::user_text("first question"),
+                Message {
+                    id: 0,
+                    role: Role::Assistant,
+                    blocks: vec![Block::text("partial reply")],
+                    state: dg_types::MsgState::Interrupted,
+                },
+                Message::user_text("continue please"),
+            ],
+        ),
+        (
+            "reminder_after_tool_result",
+            vec![
+                Message::user_text("inspect"),
+                Message {
+                    id: 0,
+                    role: Role::Assistant,
+                    blocks: vec![Block::ToolUse {
+                        call_id: "c1".to_owned(),
+                        name: "read_file".to_owned(),
+                        input: serde_json::json!({"path": "a.txt"}),
+                    }],
+                    state: dg_types::MsgState::Complete,
+                },
+                Message {
+                    id: 0,
+                    role: Role::User,
+                    blocks: vec![Block::ToolResult {
+                        call_id: "c1".to_owned(),
+                        content: vec![Block::text("hello")],
+                        is_error: false,
+                    }],
+                    state: dg_types::MsgState::Complete,
+                },
+                Message {
+                    id: 0,
+                    role: Role::User,
+                    blocks: vec![Block::Text {
+                        text: "REMINDER: file changed".to_owned(),
+                        kind: TextKind::Reminder,
+                    }],
+                    state: dg_types::MsgState::Complete,
+                },
+            ],
+        ),
+    ];
+
+    for (case_name, messages) in cases {
+        for protocol in [
+            Protocol::OpenaiChat,
+            Protocol::Anthropic,
+            Protocol::Gemini,
+            Protocol::OpenaiResponses,
+        ] {
+            let ep = endpoint(protocol, Quirks::default());
+            let mut req = request(protocol);
+            req.messages = messages.clone();
+            let label = format!("{case_name}/{protocol:?}");
+            match protocol {
+                Protocol::OpenaiChat => {
+                    let body = openai_chat::build_body(&ep, &req).expect("openai_chat body");
+                    let roles: Vec<&str> = body["messages"]
+                        .as_array()
+                        .expect("messages")
+                        .iter()
+                        .filter_map(|m| m["role"].as_str())
+                        .collect();
+                    assert_no_consecutive_roles(&label, &roles);
+                }
+                Protocol::Anthropic => {
+                    let body = anthropic::build_body(&ep, &req).expect("anthropic body");
+                    let roles: Vec<&str> = body["messages"]
+                        .as_array()
+                        .expect("messages")
+                        .iter()
+                        .filter_map(|m| m["role"].as_str())
+                        .collect();
+                    assert_no_consecutive_roles(&label, &roles);
+                }
+                Protocol::Gemini => {
+                    let body = gemini::build_body(&ep, &req).expect("gemini body");
+                    let roles: Vec<&str> = body["contents"]
+                        .as_array()
+                        .expect("contents")
+                        .iter()
+                        .filter_map(|m| m["role"].as_str())
+                        .collect();
+                    assert_no_consecutive_roles(&label, &roles);
+                }
+                Protocol::OpenaiResponses => {
+                    let body =
+                        openai_responses::build_body(&ep, &req).expect("openai_responses body");
+                    let roles: Vec<&str> = body["input"]
+                        .as_array()
+                        .expect("input")
+                        .iter()
+                        .filter_map(|m| m["role"].as_str().or_else(|| m["type"].as_str()))
+                        .collect();
+                    assert_no_consecutive_roles(&label, &roles);
+                }
+            }
+        }
+    }
+}

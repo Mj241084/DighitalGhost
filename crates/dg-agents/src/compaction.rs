@@ -232,10 +232,13 @@ pub async fn run(
         },
     });
     after_history.msgs.extend(plan.keep.iter().cloned());
-    let tokens_after = crate::lock(&rt.tokens).estimate(crate::tokens::request_chars(
+    let after_chars = crate::tokens::request_chars(
         &crate::request::build_request("", &d.registry, &after_history, &model, None, false)?,
         cfg.image_chars(),
-    ));
+    );
+    // Compute directly from the learned ratio: the pre-compaction `last_input` anchor is invalid
+    // once history shrinks (`saturating_sub` would otherwise report `tokens_after == tokens_before`).
+    let tokens_after = (after_chars as f64 * crate::lock(&rt.tokens).ratio).ceil() as u64;
 
     let summary_id = d
         .store

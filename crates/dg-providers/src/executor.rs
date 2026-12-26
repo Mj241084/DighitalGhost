@@ -998,9 +998,14 @@ fn retarget_opaques(opaques: Vec<Opaque>, model_id: &dg_types::ModelId) -> Vec<O
 /// Rough token estimate used when a provider omits usage (§7.5: `estimated = 1`).
 fn estimate_usage(req: &ChatRequest, assembled: &Assembled) -> RawUsage {
     let mut chars: usize = req.system.iter().map(String::len).sum();
+    chars += req
+        .tools
+        .iter()
+        .map(|t| t.name.len() + t.description.len() + t.json_schema.to_string().len())
+        .sum::<usize>();
     for message in &req.messages {
         for block in &message.blocks {
-            chars += convert::block_to_text_line(block).map_or(0, |line| line.len());
+            chars += block_chars(block);
         }
     }
     let out_chars = assembled.text.len() + assembled.reasoning.as_deref().map_or(0, str::len);
@@ -1008,6 +1013,20 @@ fn estimate_usage(req: &ChatRequest, assembled: &Assembled) -> RawUsage {
         input_uncached: estimate_tokens(chars),
         output: estimate_tokens(out_chars),
         ..Default::default()
+    }
+}
+
+/// Counts full sent content chars to stay aligned with `dg_agents::tokens::chars_of_block` (§6.5).
+fn block_chars(block: &dg_types::Block) -> usize {
+    match block {
+        dg_types::Block::Text { text, .. } => text.chars().count(),
+        dg_types::Block::Reasoning { .. } => 0,
+        dg_types::Block::ToolUse { name, input, .. } => name.len() + input.to_string().len(),
+        dg_types::Block::ToolResult { content, .. } => content.iter().map(block_chars).sum(),
+        dg_types::Block::Image { .. } => 1000,
+        dg_types::Block::File { path, note, .. } => {
+            path.len() + note.as_ref().map_or(0, String::len) + 16
+        }
     }
 }
 
